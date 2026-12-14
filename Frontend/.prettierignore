@@ -1,0 +1,5 @@
+package-lock.json
+.cache/
+dist/
+test-results/
+playwright-report/

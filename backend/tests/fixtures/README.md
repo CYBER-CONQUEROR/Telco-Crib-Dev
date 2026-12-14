@@ -1,0 +1,1 @@
+Pytest generates synthetic Argon2id records in temporary directories. To prepare the optional Compose fixture locally, run `python -m scripts.make_synthetic_csv tests/fixtures/synthetic-auth.csv` from the backend directory. Keep production credentials and datasets outside this directory.
