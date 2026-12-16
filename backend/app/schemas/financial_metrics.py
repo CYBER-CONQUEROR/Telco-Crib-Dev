@@ -1,9 +1,13 @@
+
 from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, WithJsonSchema
 
-DataStatus = Literal["available", "partial", "unavailable", "stale", "invalid_data"]
+DataStatus = Literal[
+    "available", "partial", "unavailable", "stale", "invalid_data"
+]
+
 JsonDecimal = Annotated[Decimal, WithJsonSchema({"type": "number"})]
 Number = JsonDecimal | int | float
 
@@ -53,6 +57,19 @@ class BillingVolatility(PeriodMetric):
     eligible_billing_months: int
 
 
+class OnTimePaymentRatio(PeriodMetric):
+    otpr_percentage: JsonDecimal | None = None
+    eligible_bills: int = 0
+    on_time_bills: int = 0
+
+
+class AveragePaymentDelay(PeriodMetric):
+    average_delay_days: JsonDecimal | None = None
+    settled_bills: int = 0
+
+
 class SecondaryMetrics(BaseModel):
     payment_reliability_indicator: PaymentReliability
     billing_volatility: BillingVolatility
+    on_time_payment_ratio: OnTimePaymentRatio
+    average_payment_delay: AveragePaymentDelay
