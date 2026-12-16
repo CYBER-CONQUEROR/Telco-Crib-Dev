@@ -32,7 +32,8 @@ class Settings(BaseSettings):
     jwt_audience: str = Field(default="telcocrib-api", min_length=1)
     cors_allowed_origins: list[str] = ["http://localhost:5173"]
     log_level: Literal["INFO", "WARNING", "ERROR"] = "INFO"
-    financial_data_source: Literal["disabled", "s3", "s3_direct", "synthetic"] = "disabled"
+    financial_data_source: Literal["disabled", "s3", "s3_direct", "duckdb_snapshot", "synthetic"] = "disabled"
+    duckdb_snapshot_path: Path | None = None
     financial_lookup_access: Literal["bank_entitlements", "authenticated"] = "bank_entitlements"
     financial_synthetic_dir: Path = Path("local-data/synthetic-financial")
     financial_entitlements_file: Path | None = None
@@ -57,7 +58,7 @@ class Settings(BaseSettings):
 
     @field_validator(
         "local_auth_csv_path", "financial_entitlements_file", "duckdb_temp_dir",
-        "duckdb_extension_directory", mode="before",
+        "duckdb_extension_directory", "duckdb_snapshot_path", mode="before",
     )
     @classmethod
     def blank_path(cls, value):
@@ -94,10 +95,12 @@ class Settings(BaseSettings):
         if self.financial_lookup_access == "authenticated" and (
             self.app_env not in {"development", "test"}
             or self.app_host not in {"127.0.0.1", "::1", "localhost"}
-            or self.financial_data_source != "s3_direct"
+            or self.financial_data_source not in {"s3_direct", "duckdb_snapshot"}
             or (self.app_env == "development" and self.auth_data_source != "s3")
         ):
-            raise ValueError("Authenticated lookup access requires loopback-only direct-S3 development or test mode.")
+            raise ValueError("Authenticated lookup access requires loopback-only direct-S3 or DuckDB snapshot development or test mode.")
+        if self.financial_data_source == "duckdb_snapshot" and self.duckdb_snapshot_path is None:
+            raise ValueError("DuckDB snapshot mode requires DUCKDB_SNAPSHOT_PATH.")
         if self.financial_data_source == "synthetic" and (
             self.app_env == "production" or self.app_host not in {"127.0.0.1", "::1", "localhost"}
         ):
@@ -108,7 +111,7 @@ class Settings(BaseSettings):
             raise ValueError("Financial staleness must exceed both refresh intervals.")
         if self.financial_entitlements_file and self.financial_entitlements_json:
             raise ValueError("Configure only one financial entitlement source.")
-        if self.financial_data_source not in {"disabled", "s3_direct"}:
+        if self.financial_data_source in {"s3", "synthetic"}:
             financial = self.financial_cache_dir.resolve()
             authentication = self.data_cache_dir.resolve()
             if financial.is_relative_to(authentication) or authentication.is_relative_to(financial):

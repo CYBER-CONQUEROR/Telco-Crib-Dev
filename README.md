@@ -65,6 +65,23 @@ npm run dev
 
 Open [TelcoCrib](http://localhost:5173/login), sign in as `analyst@example.test` with `TelcoCrib-demo-only-2026!`, then search for billing account `000123`. Vite proxies API requests to FastAPI on port 8000. The backend exposes [Swagger UI](http://127.0.0.1:8000/docs) and a [health endpoint](http://127.0.0.1:8000/api/v1/health).
 
+## Test with a shared DuckDB snapshot
+
+Obtain `telcocrib.duckdb` through the team's private download, then save it as `backend/local-data/telcocrib.duckdb`. Keep the snapshot and `backend/.env` outside Git.
+
+Follow the backend and frontend setup above to install dependencies and generate a signing key. Before starting FastAPI, set these values in `backend/.env` or in the backend terminal environment:
+
+```dotenv
+FINANCIAL_DATA_SOURCE=duckdb_snapshot
+DUCKDB_SNAPSHOT_PATH=local-data/telcocrib.duckdb
+FINANCIAL_LOOKUP_ACCESS=bank_entitlements
+```
+
+- **Local test login.** Generate the synthetic auth CSV using the quick start and keep `AUTH_DATA_SOURCE=local` and `LOCAL_AUTH_CSV_PATH=local-data/synthetic-auth.csv`. In `FINANCIAL_ENTITLEMENTS_JSON`, map the demo bank ID `001` to the approved masked billing account numbers your team provides. Skip the `FINANCIAL_DATA_SOURCE=synthetic` setting from the quick start.
+- **S3 team login.** Set `AUTH_DATA_SOURCE=s3` and configure the team's AWS profile, authentication object, and bank entitlements in the private backend configuration. The backend reads billing and credit from the snapshot. The AWS profile is used for sign-in.
+
+Start both services, sign in, and search by billing account using an approved masked identifier. The snapshot opens read-only. The dashboard reports billing and credit coverage separately, and it flags months with multiple bill rows for review before calculating billing indicators. Product serial search needs a source with product serials.
+
 ## Work with S3
 
 Copy [backend/.env.example](backend/.env.example) to `backend/.env` and configure it for the approved environment. Set `AUTH_DATA_SOURCE=s3`, `FINANCIAL_DATA_SOURCE=s3_direct`, the bucket and object paths, and a generated JWT signing key. The backend needs read access to those S3 objects and the DuckDB `httpfs` and `aws` extensions. The backend Dockerfile installs both extensions. For a hosted instance, assign an AWS workload role and configure bank entitlements. See the [backend setup](backend/README.md#s3-synchronization-and-authorization).

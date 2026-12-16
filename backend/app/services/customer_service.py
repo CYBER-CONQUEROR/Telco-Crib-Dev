@@ -16,6 +16,7 @@ from app.schemas.financial_metrics import CreditScore, CreditValue, PrimaryMetri
 from app.services.analytics_service import account_months, billing_volatility, calendar_window, payment_reliability
 from app.services.dataset_validation_service import connection
 from app.services.direct_s3 import direct_connection
+from app.services.local_duckdb_snapshot import LocalSnapshotRepository
 
 
 class FinancialRequestError(Exception):
@@ -33,9 +34,10 @@ class CustomerService:
         self.query_slots = BoundedSemaphore(4)
         self.synthetic = settings.financial_data_source == "synthetic"
         self.direct = settings.financial_data_source == "s3_direct"
-        self.billing_verified = self.synthetic or settings.financial_billing_account_link_verified
+        self.local_snapshot = settings.financial_data_source == "duckdb_snapshot"
+        self.billing_verified = self.synthetic or self.local_snapshot or settings.financial_billing_account_link_verified
         self.cr_verified = self.synthetic or settings.financial_cr_lookup_verified
-        self.product_verified = self.synthetic or settings.financial_product_lookup_verified
+        self.product_verified = not self.local_snapshot and (self.synthetic or settings.financial_product_lookup_verified)
         self.grain = "account_month_repeated" if self.synthetic else settings.financial_billing_grain
 
     def _entitlements(self, bank_id: str) -> tuple[str, ...]:
@@ -118,11 +120,21 @@ class CustomerService:
         if not self.query_slots.acquire(blocking=False):
             raise FinancialRequestError(503, "financial_query_busy", "Financial lookups are temporarily busy.")
         try:
-            session = direct_connection(self.settings) if self.direct else connection(self.settings, self.sync.spill)
+            if self.local_snapshot:
+                session = self.sync.connection()
+            elif self.direct:
+                session = direct_connection(self.settings)
+            else:
+                session = connection(self.settings, self.sync.spill)
             with session as db:
                 yield db
         finally:
             self.query_slots.release()
+
+    def _repository(self, db, billing, credit):
+        if self.local_snapshot:
+            return LocalSnapshotRepository(db, billing, credit)
+        return CustomerRepository(db, billing, credit, self.settings if self.direct else None)
 
     def _resolve(self, repo, identifier_type, identifier, allowed, as_of=None):
         if identifier_type == "account_number":
@@ -154,7 +166,7 @@ class CustomerService:
         _, billing, credit = self._query_state()
         try:
             with self._connection() as db:
-                matches = self._resolve(CustomerRepository(db, billing, credit, self.settings if self.direct else None),
+                matches = self._resolve(self._repository(db, billing, credit),
                                         payload.identifier_type, payload.identifier, allowed)
         except duckdb.Error:
             raise FinancialRequestError(503, "financial_query_unavailable", "Financial data could not be queried.") from None
@@ -207,13 +219,13 @@ class CustomerService:
             blocked = "billing_cache_stale" if status.billing.data_status == "stale" else "billing_snapshot_unavailable"
         elif not self.billing_verified:
             blocked = "billing_account_link_unverified"
-        elif self.grain == "unverified":
+        elif self.grain == "unverified" and not self.local_snapshot:
             blocked = "billing_grain_unverified"
         try:
             with self._connection() as db:
-                repo = CustomerRepository(db, billing, credit, self.settings if self.direct else None)
+                repo = self._repository(db, billing, credit)
                 identifier = payload.identifier or payload.account_number
-                credit_cutoff = payload.as_of_month if payload.section == "credit" else cutoff
+                credit_cutoff = payload.as_of_month if payload.section == "credit" or self.local_snapshot else cutoff
                 item, records = None, []
                 if payload.identifier_type == "account_number" and (allowed is None or identifier in allowed):
                     if payload.section == "credit":
@@ -229,10 +241,16 @@ class CustomerService:
                 if self.cr_verified and len(records) == 1 and records[0][2]:
                     account.cr_number = records[0][2]
                 billing_window = tuple(sorted(set(expected) | set(history_months)))
-                rows = repo.billing_rows(account.account_number, billing_window) if billing_window and not blocked else []
+                rows = []
+                history_billings, ambiguous_months = {}, []
+                if billing_window and not blocked:
+                    if self.local_snapshot:
+                        history_billings, ambiguous_months = repo.billing_months(account.account_number, billing_window)
+                    else:
+                        rows = repo.billing_rows(account.account_number, billing_window)
                 for snapshot in credit:
                     if snapshot.period in history_months:
-                        history_repo = CustomerRepository(db, (), (snapshot,))
+                        history_repo = self._repository(db, (), (snapshot,))
                         _, entries = history_repo.credit_record(account.account_number, snapshot.period)
                         if entries:
                             credit_history[snapshot.period] = self._credit(snapshot, entries, status.credit_ba.data_status)
@@ -241,9 +259,10 @@ class CustomerService:
         if len(rows) > 25000:
             blocked = "account_billing_volume_exceeds_limit"
             rows = []
-        with localcontext() as context:
-            context.prec = 60
-            history_billings, ambiguous_months = account_months(rows, self.grain)
+        if not self.local_snapshot:
+            with localcontext() as context:
+                context.prec = 60
+                history_billings, ambiguous_months = account_months(rows, self.grain)
         billings = {month: history_billings[month] for month in expected if month in history_billings}
         ambiguous = [month for month in ambiguous_months if month in expected]
         pri, cv = payment_reliability(billings, expected), billing_volatility(billings, expected)
@@ -293,7 +312,7 @@ class CustomerService:
         )
 
     def _overview_account(self, repo, payload, identifier, allowed, cutoff):
-        lookup_month = payload.as_of_month if allowed is None else cutoff
+        lookup_month = payload.as_of_month if allowed is None or self.local_snapshot else cutoff
         matches = self._resolve(repo, payload.identifier_type, identifier, allowed, lookup_month)
         if len(matches) != 1:
             raise FinancialRequestError(409, "ambiguous_account", "Select an account number.", matches)
