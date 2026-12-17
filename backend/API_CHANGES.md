@@ -193,8 +193,18 @@ Response structure (`200`; values below are illustrative):
     "average_payment_delay": null
   },
   "insights": {
-    "1_year": {},
-    "5_year": {}
+    "1_year": {
+      "payment_reliability_indicator": { "pri_percentage": 92.86, "data_status": "available" },
+      "billing_volatility": { "billing_volatility_percentage": 40.82, "data_status": "available" },
+      "on_time_payment_ratio": { "otpr_percentage": null, "on_time_bills": 0, "total_billed_cycles": 0, "data_status": "unavailable", "reason": "bill_level_parquet_required" },
+      "average_payment_delay": { "average_payment_delay_days": null, "total_settled_bills": 0, "data_status": "unavailable", "reason": "bill_level_parquet_required" }
+    },
+    "5_year": {
+      "payment_reliability_indicator": { "pri_percentage": 88.4, "data_status": "available" },
+      "billing_volatility": { "billing_volatility_percentage": 35.2, "data_status": "available" },
+      "on_time_payment_ratio": { "otpr_percentage": null, "on_time_bills": 0, "total_billed_cycles": 0, "data_status": "unavailable", "reason": "bill_level_parquet_required" },
+      "average_payment_delay": { "average_payment_delay_days": null, "total_settled_bills": 0, "data_status": "unavailable", "reason": "bill_level_parquet_required" }
+    }
   },
   "coverage": {
     "requested_period_months": 12,
@@ -223,7 +233,7 @@ Response structure (`200`; values below are illustrative):
 
 **Important response notes:**
 
-- The actual `insights.1_year` and `insights.5_year` objects contain the same metric groups as `secondary_metrics`: PRI, billing volatility (CV), OTPR, and APD. Their values and availability depend on the configured data source and data coverage. The empty objects above only indicate the shape location; use Swagger or a live response for the full nested fields.
+- The actual `insights.1_year` and `insights.5_year` objects contain the same metric groups as `secondary_metrics`: PRI, billing volatility (CV), OTPR, and APD. Their values and availability depend on the configured data source and data coverage. The numeric values above are illustrative only. Use Swagger or a live response for actual values and complete nested fields.
 - `secondary_metrics` represents the selected overview period. `period_months` currently accepts 6 or 12; the separate `insights` map is generated for 1 year and 5 years.
 - Metric values can be `null`. Always inspect each metric's `data_status` (`available`, `partial`, `unavailable`, `stale`, or `invalid_data`) and optional `reason`/ `warnings`; do not treat a missing value as zero.
 - If `include_history: true`, `history` is an array of month-by-month entries. Each entry can include `month`, `credit`, `invoice`, `payments`, `opening_balance`, and `outstanding_balance`.
