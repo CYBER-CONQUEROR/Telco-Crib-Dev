@@ -77,6 +77,7 @@ class CustomerOverview(BaseModel):
     customer: AccountChoice
     primary_metrics: PrimaryMetrics
     secondary_metrics: SecondaryMetrics
+    insights: dict[str, SecondaryMetrics] = Field(default_factory=dict)
     coverage: Coverage
     history: list[HistoricalMonth] | None = None
 

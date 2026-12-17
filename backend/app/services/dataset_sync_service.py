@@ -21,7 +21,7 @@ from app.services.dataset_validation_service import (
 from app.services.financial_source import FinancialObject
 
 MONTHS = {month.upper(): i for i, month in enumerate(calendar.month_name) if i}
-BILLING = re.compile(r"DIM_BILL_([0-9]{4})_masked\.csv")
+BILLING = re.compile(r"DIM_BILL_([0-9]{4})_masked\.parquet")
 CREDIT = re.compile(r"CCW_(BA|CR)_([A-Z]+)_([0-9]{4})_masked\.parquet")
 KINDS = ("billing", "BA", "CR", "insights")
 FORMAT_VERSION = "1"

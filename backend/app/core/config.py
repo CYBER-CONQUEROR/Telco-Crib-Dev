@@ -32,10 +32,10 @@ class Settings(BaseSettings):
     jwt_audience: str = Field(default="telcocrib-api", min_length=1)
     cors_allowed_origins: list[str] = ["http://localhost:5173"]
     log_level: Literal["INFO", "WARNING", "ERROR"] = "INFO"
-    financial_data_source: Literal["disabled", "s3", "s3_direct", "duckdb_snapshot", "synthetic"] = "disabled"
-    duckdb_snapshot_path: Path | None = None
+    financial_data_source: Literal["disabled", "s3", "s3_direct", "synthetic", "duckdb_local"] = "disabled"
     financial_lookup_access: Literal["bank_entitlements", "authenticated"] = "bank_entitlements"
     financial_synthetic_dir: Path = Path("local-data/synthetic-financial")
+    financial_duckdb_path: Path = Path("local-data/telcocrib.duckdb")
     financial_entitlements_file: Path | None = None
     financial_entitlements_json: dict[str, list[str]] = Field(default_factory=dict, repr=False)
     s3_billing_prefix: str = "Billing data/"
@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     duckdb_memory_limit: str = "512MB"
     duckdb_temp_dir: Path | None = None
     duckdb_extension_directory: Path | None = None
-    default_analysis_period_months: Literal[6, 12] = 6
+    default_analysis_period_months: int = Field(default=12, ge=6, le=60)
     billing_date_format: str = "%m/%d/%Y"
     billing_due_date_format: str = "%m/%d/%Y"
     financial_billing_grain: Literal["unverified", "account_month_repeated", "product_month"] = "unverified"
@@ -57,8 +57,8 @@ class Settings(BaseSettings):
     financial_product_lookup_verified: bool = False
 
     @field_validator(
-        "local_auth_csv_path", "financial_entitlements_file", "duckdb_temp_dir",
-        "duckdb_extension_directory", "duckdb_snapshot_path", mode="before",
+        "local_auth_csv_path", "financial_entitlements_file", "duckdb_temp_dir", "financial_duckdb_path",
+        "duckdb_extension_directory", mode="before",
     )
     @classmethod
     def blank_path(cls, value):
@@ -95,23 +95,21 @@ class Settings(BaseSettings):
         if self.financial_lookup_access == "authenticated" and (
             self.app_env not in {"development", "test"}
             or self.app_host not in {"127.0.0.1", "::1", "localhost"}
-            or self.financial_data_source not in {"s3_direct", "duckdb_snapshot"}
+            or self.financial_data_source not in {"s3_direct", "duckdb_local"}
             or (self.app_env == "development" and self.auth_data_source != "s3")
         ):
-            raise ValueError("Authenticated lookup access requires loopback-only direct-S3 or DuckDB snapshot development or test mode.")
-        if self.financial_data_source == "duckdb_snapshot" and self.duckdb_snapshot_path is None:
-            raise ValueError("DuckDB snapshot mode requires DUCKDB_SNAPSHOT_PATH.")
-        if self.financial_data_source == "synthetic" and (
+            raise ValueError("Authenticated lookup access requires loopback-only development or test mode.")
+        if self.financial_data_source in {"synthetic", "duckdb_local"} and (
             self.app_env == "production" or self.app_host not in {"127.0.0.1", "::1", "localhost"}
         ):
-            raise ValueError("Synthetic financial data requires a loopback non-production environment.")
+            raise ValueError("Local financial data requires a loopback non-production environment.")
         if self.financial_cache_max_staleness_seconds <= max(
             self.billing_cache_refresh_interval_seconds, self.credit_cache_refresh_interval_seconds
         ):
             raise ValueError("Financial staleness must exceed both refresh intervals.")
         if self.financial_entitlements_file and self.financial_entitlements_json:
             raise ValueError("Configure only one financial entitlement source.")
-        if self.financial_data_source in {"s3", "synthetic"}:
+        if self.financial_data_source not in {"disabled", "s3_direct"}:
             financial = self.financial_cache_dir.resolve()
             authentication = self.data_cache_dir.resolve()
             if financial.is_relative_to(authentication) or authentication.is_relative_to(financial):

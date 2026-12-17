@@ -53,6 +53,19 @@ class BillingVolatility(PeriodMetric):
     eligible_billing_months: int
 
 
+class OnTimePaymentRatio(PeriodMetric):
+    otpr_percentage: JsonDecimal | None = None
+    on_time_bills: int = 0
+    total_billed_cycles: int = 0
+
+
+class AveragePaymentDelay(PeriodMetric):
+    average_payment_delay_days: JsonDecimal | None = None
+    total_settled_bills: int = 0
+
+
 class SecondaryMetrics(BaseModel):
     payment_reliability_indicator: PaymentReliability
     billing_volatility: BillingVolatility
+    on_time_payment_ratio: OnTimePaymentRatio | None = None
+    average_payment_delay: AveragePaymentDelay | None = None

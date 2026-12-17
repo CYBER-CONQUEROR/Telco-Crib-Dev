@@ -7,10 +7,25 @@ Phase 2 adds protected exact customer search, an account overview, and independe
 | Method and path | Contract |
 | --- | --- |
 | `POST /api/v1/customers/search` | Sends `identifier_type` and an exact string `identifier`. Returns authorized account choices. |
-| `POST /api/v1/customers/overview` | Sends `account_number` or an identifier pair, optional `period_months` (6 or 12), and optional `as_of_month` (`YYYY-MM`). Returns primary credit metrics, secondary billing metrics, and coverage. |
+| `POST /api/v1/customers/overview` | Sends `account_number` or an identifier pair, optional `period_months` (6, 12, or 60), and optional `as_of_month` (`YYYY-MM`). Returns credit score/rank, plus `insights.1_year` and `insights.5_year`, each containing PRI, CV, OTPR, and APD, with coverage. |
 | `GET /api/v1/data/availability` | Returns authenticated, non-sensitive financial readiness, real detected billing months, the available BA/CR snapshot months, source freshness, and sanitized failure codes. |
 
 Send the bearer token issued by Phase 1. An overview with multiple authorized matches returns 409 and account choices. An unauthorized or nonexistent account outside a bank's entitlement mapping receives the same 404. Requests are rate-limited by client IP and bank. A request can return valid billing indicators even when credit values are unavailable. Credit never uses snapshots newer than the selected month. The default month is the newest validated billing month, with BA latest applicable fallback when billing has no current month.
+
+
+### Run with the local DuckDB financial database
+
+Place `telcocrib.duckdb` in `backend/local-data/`. Keep this large database out of Git. In `.env`, keep the existing authentication settings and set:
+
+```dotenv
+FINANCIAL_DATA_SOURCE=duckdb_local
+FINANCIAL_LOOKUP_ACCESS=authenticated
+FINANCIAL_DUCKDB_PATH=local-data/telcocrib.duckdb
+```
+
+This mode is restricted to loopback development/test use. It opens the database read-only, reads billing rows from `billing_records`, and reads credit snapshots from `account_credit_monthly`. Billing insights are calculated for the latest available billing month over both 12-month and 60-month windows. Credit values use the latest snapshot not later than the requested `as_of_month`, or the latest available snapshot when no month is supplied.
+
+Start the API from the `backend` directory with `python -m app.main`. The local DuckDB file is not included in the application package or Git repository.
 
 ### Run with synthetic financial data
 
@@ -22,15 +37,15 @@ $env:FINANCIAL_DATA_SOURCE = 'synthetic'
 python -m app.main
 ```
 
-Sign in as the sample analyst at `/docs`, authorize with the token, and request `{"account_number":"000123","period_months":6}`. The synthetic June 2026 BA values are score `48.125` and rank `2`. PRI is `92.86` from `13000 / (2000 + 12000) × 100`. CV is `40.82` from the population standard deviation divided by the mean monthly invoice, multiplied by 100. PRI measures recorded payment coverage. CV measures relative invoice variability. Only the billing indicators are calculated.
+Sign in as the sample analyst at `/docs`, authorize with the token, and request `{"account_number":"000123","period_months":6}`. The synthetic June 2026 BA values are score `48.125` and rank `2`. PRI is `92.86` from `13000 / (2000 + 12000) × 100`. CV is `40.82` from the population standard deviation divided by the mean monthly invoice, multiplied by 100. PRI measures recorded payment coverage. CV measures relative invoice variability. Billing indicators include PRI, CV, OTPR, and APD when bill-level Parquet data is configured.
 
 ### S3 synchronization and authorization
 
 Set `FINANCIAL_DATA_SOURCE=s3_direct` on the hosted backend to query live S3 data. The Docker image installs the DuckDB `httpfs` and `aws` extensions during the build. For a non-container install, install both extensions with the same DuckDB version that runs the API and point `DUCKDB_EXTENSION_DIRECTORY` at them. Keep `AWS_PROFILE` empty in production and use a workload role with prefix-scoped `s3:ListBucket`, object-scoped `s3:GetObject`, and applicable KMS permissions. The role also needs read access to the authentication object. Use the HTTPS frontend origin and a protected JWT signing secret in the host configuration.
 
-Set `FINANCIAL_ENTITLEMENTS_JSON` in protected runtime configuration to a reviewed map of bank IDs to permitted account numbers, or configure `FINANCIAL_ENTITLEMENTS_FILE`. The API indexes matching object keys and billing coverage in memory. It reads the existing credit Parquet and billing CSV objects through DuckDB, with spilling and the external file cache disabled. Authentication rows also stay in memory. CSV scans can take longer than Parquet lookups, including the first coverage scan for a changed annual file. Failed source reads return an unavailable response when the API cannot confirm a match.
+Set `FINANCIAL_ENTITLEMENTS_JSON` in protected runtime configuration to a reviewed map of bank IDs to permitted account numbers, or configure `FINANCIAL_ENTITLEMENTS_FILE`. The API indexes matching object keys and billing coverage in memory. It reads the existing BA credit Parquet and year-wise bill-level Parquet objects (`DIM_BILL_YYYY_masked.parquet`) through DuckDB, with spilling and the external file cache disabled. Authentication rows also stay in memory. The first coverage scan for a changed annual Parquet file may take time. Failed source reads return an unavailable response when the API cannot confirm a match.
 
-The current S3 billing CSVs use `BILLING_DATE_FORMAT=%Y-%m-%d` and `BILLING_DUE_DATE_FORMAT=%Y-%m-%d`. Set `FINANCIAL_BILLING_GRAIN=account_month_repeated` and `FINANCIAL_BILLING_ACCOUNT_LINK_VERIFIED=true` for the verified masked billing objects. The 2025 billing Parquet object has a different schema, so it is excluded from billing coverage pending validation of its grain and mapping. Production authentication requires hashed passwords in the S3 authentication CSV.
+The bill-level Parquet reader expects `account_no`, `bill_seq`, `bill_version`, `invoice_no`, `bill_dtm`, `payment_due_dtm`, `bill_settled_dtm`, `balance_fwd_amt`, `invoice_net_amt`, `outstanding_debt_amt`, and `payments_amt`. Set `FINANCIAL_BILLING_ACCOUNT_LINK_VERIFIED=true` only after confirming the account mapping with the data owner. All year-wise Parquet files matching `DIM_BILL_YYYY_masked.parquet` are indexed. Production authentication requires hashed passwords in the S3 authentication CSV.
 
 Set `FINANCIAL_DATA_SOURCE=s3` to enable the older disk-backed synchronization mode. Default is `disabled`. Both S3 modes list `S3_BILLING_PREFIX` (`Billing data/`) and `S3_CREDIT_PREFIX` (`Credit_Details/`) with pagination and look for the exact `S3_CUSTOMER_INSIGHTS_KEY` (`customer-insights/customer_insights.csv`). Filenames are matched to the documented patterns and credit periods sort numerically. [AWS listing permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html)
 
@@ -40,11 +55,11 @@ Place a reviewed bank-to-account JSON map outside the application tree with rest
 - `FINANCIAL_CACHE_DIR` and `DUCKDB_TEMP_DIR` control protected data/spill storage. Keep them on encrypted storage outside any web root. Keep the authentication cache separate.
 - `DUCKDB_MEMORY_LIMIT` is per connection. Conversion is single-writer and DuckDB spills to disk. Account lookups use independent connections and Parquet filters.
 - `BILLING_DATE_FORMAT` and `BILLING_DUE_DATE_FORMAT` are strict parse formats. Defaults follow the brief's month/day/year example and are pending production verification.
-- `FINANCIAL_BILLING_GRAIN`, `FINANCIAL_BILLING_ACCOUNT_LINK_VERIFIED`, `FINANCIAL_CR_LOOKUP_VERIFIED`, and `FINANCIAL_PRODUCT_LOOKUP_VERIFIED` gate calculations and joins. `DEFAULT_ANALYSIS_PERIOD_MONTHS` defaults to 6.
+- `FINANCIAL_BILLING_GRAIN`, `FINANCIAL_BILLING_ACCOUNT_LINK_VERIFIED`, `FINANCIAL_CR_LOOKUP_VERIFIED`, and `FINANCIAL_PRODUCT_LOOKUP_VERIFIED` gate calculations and joins. `DEFAULT_ANALYSIS_PERIOD_MONTHS` defaults to 12; the response includes both 12-month and 60-month insight windows.
 
 Sync uses conditional S3 reads, local versioned artifacts and atomically published manifests. Numeric Parquet row groups are sorted for account filtering, and lookups skip billing files outside the selected months. Unchanged files are reused and each published group remains available until its freshness limit. Run one application process per cache root. Stop it before pruning artifact generations. Data requests do not trigger synchronization.
 
-On EC2, account for raw CSVs, normalized Parquet, prior generations and conversion spill. The implementation checks free space before downloads and normalization; production volume and RAM sizing still require a full-data benchmark. S3 listing and retrieval incur request or storage-class charges. Incremental reads and a longer refresh interval reduce request and transfer volume. [AWS S3 pricing](https://aws.amazon.com/s3/pricing/)
+On EC2, size memory and network throughput for direct Parquet scans and DuckDB query concurrency. The implementation checks free space before downloads and normalization; production volume and RAM sizing still require a full-data benchmark. S3 listing and retrieval incur request or storage-class charges. Incremental reads and a longer refresh interval reduce request and transfer volume. [AWS S3 pricing](https://aws.amazon.com/s3/pricing/)
 
 Run `python -m scripts.benchmark_financial --iterations 30` for measured synthetic warm and cold timings. See the report for limitations.
 

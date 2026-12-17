@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import duckdb
 
 from app.services.dataset_sync_service import Artifact, DatasetIndex, Snapshot, object_period
-from app.services.dataset_validation_service import BILLING_COLUMNS, CSV, FinancialDataInvalid, validate_other
+from app.services.dataset_validation_service import FinancialDataInvalid, PARQUET, validate_other
 
 
 def _sql_string(value: str) -> str:
@@ -82,19 +82,16 @@ class DirectDatasetIndex(DatasetIndex):
         return Artifact(source, source.fingerprint("s3_direct"), uri, period, months)
 
     def _billing_months(self, db, uri):
-        names = {row[0] for row in db.execute(f"DESCRIBE SELECT * FROM {CSV}", [uri]).fetchall()}
-        if not set(BILLING_COLUMNS) <= names:
+        required = {"account_no", "bill_dtm", "payment_due_dtm", "bill_settled_dtm", "bill_seq", "bill_version", "invoice_no", "balance_fwd_amt", "invoice_net_amt", "outstanding_debt_amt", "payments_amt"}
+        names = {row[0] for row in db.execute(f"DESCRIBE SELECT * FROM {PARQUET}", [uri]).fetchall()}
+        if not required <= names:
             raise FinancialDataInvalid("billing_schema_mismatch")
         rows = db.execute(f"""
-            SELECT DISTINCT CASE
-                WHEN nullif(trim(account_no), '') IS NOT NULL AND year(bill_date) BETWEEN 1 AND 9999
-                THEN strftime(bill_date, '%Y-%m')
-            END AS month
-            FROM (
-                SELECT account_no, strptime(nullif(trim(bill_dtm), ''), ?) AS bill_date FROM {CSV}
-            )
+            SELECT DISTINCT CASE WHEN account_no <> '' AND bill_date IS NOT NULL
+                THEN strftime(bill_date, '%Y-%m') END AS month
+            FROM (SELECT trim(account_no) account_no, try_cast(bill_dtm AS DATE) bill_date FROM {PARQUET})
             ORDER BY month
-        """, [self.settings.billing_date_format, uri]).fetchall()
+        """, [uri]).fetchall()
         if not rows or any(month is None for (month,) in rows):
             raise FinancialDataInvalid("billing_invalid_identifiers_or_dates")
         return tuple(month for (month,) in rows)

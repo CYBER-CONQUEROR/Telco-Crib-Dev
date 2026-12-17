@@ -50,7 +50,7 @@ def create_app(settings: Settings | None = None, source: SnapshotSource | None =
         cache = AuthCache(
             selected_source, settings.data_cache_dir, settings.cache_max_staleness_seconds,
             allow_legacy_s3_passwords=settings.allow_legacy_s3_passwords,
-            persist_to_disk=settings.financial_data_source not in {"s3_direct", "duckdb_snapshot"},
+            persist_to_disk=settings.financial_data_source != "s3_direct",
         )
         try:
             app.state.auth = AuthService(cache, TokenService(settings))

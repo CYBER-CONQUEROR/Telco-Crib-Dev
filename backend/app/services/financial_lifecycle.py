@@ -1,14 +1,12 @@
 import asyncio
 from time import monotonic
 
-import duckdb
-
 from app.core.logging import event
 from app.services.customer_service import CustomerService
 from app.services.dataset_sync_service import DatasetSync, KINDS
 from app.services.direct_s3 import DirectDatasetIndex
-from app.services.local_duckdb_snapshot import LocalDuckDBSnapshot
 from app.services.financial_source import S3FinancialSource, SyntheticFinancialSource
+from app.services.local_duckdb import LocalDuckDBIndex
 
 
 def create_financial_service(settings):
@@ -16,12 +14,12 @@ def create_financial_service(settings):
         return CustomerService(settings, startup_error="financial_sync_disabled")
     if settings.financial_data_source == "s3_direct":
         return CustomerService(settings, DirectDatasetIndex(settings, S3FinancialSource(settings)))
-    if settings.financial_data_source == "duckdb_snapshot":
+    if settings.financial_data_source == "duckdb_local":
         try:
-            return CustomerService(settings, LocalDuckDBSnapshot(settings))
-        except (OSError, ValueError, duckdb.Error):
-            event("financial_duckdb_snapshot_invalid", warning=True)
-            return CustomerService(settings, startup_error="financial_duckdb_snapshot_invalid")
+            return CustomerService(settings, LocalDuckDBIndex(settings))
+        except (OSError, ValueError):
+            event("local_duckdb_initialization_failed", warning=True)
+            return CustomerService(settings, startup_error="local_duckdb_initialization_failed")
     source = (
         S3FinancialSource(settings) if settings.financial_data_source == "s3"
         else SyntheticFinancialSource(settings.financial_synthetic_dir)
@@ -35,7 +33,7 @@ def create_financial_service(settings):
 
 
 async def maintain_financial_data(service: CustomerService, stopping: asyncio.Event):
-    if service.sync is None or service.local_snapshot:
+    if service.sync is None:
         return
     kinds = ("BA", "CR", "insights", "billing") if service.direct else KINDS
     intervals = {

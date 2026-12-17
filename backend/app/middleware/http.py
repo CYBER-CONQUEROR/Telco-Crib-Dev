@@ -59,7 +59,10 @@ class SafeHTTPMiddleware:
                 receive = replay
             await self.app(scope, receive, safe_send)
         except Exception:
+            import logging
+            logging.exception("REQUEST FAILED")
             event("request_failed", warning=True)
+
             if not started:
                 await JSONResponse({"detail": "The request could not be completed."}, 500)(
                     scope, receive, safe_send
