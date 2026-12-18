@@ -1,15 +1,18 @@
 import {
   Activity,
   ArrowRight,
+  CalendarCheck,
   ChartNoAxesCombined,
   ChartSpline,
   CircleAlert,
+  Clock3,
   FileSearch,
   Gauge,
   LayoutGrid,
   LogOut,
   Search,
   Trophy,
+  Wallet,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -45,7 +48,7 @@ function sessionExpired(error) {
 function requestMessage(error) {
   if (error.code === "MOCK_SESSION") return error.message;
   if (error.response?.status === 404)
-    return "No accessible account matches that identifier.";
+    return "No accessible billing account matches that number.";
   if (typeof error.response?.data?.detail === "string")
     return error.response.data.detail;
   if (error.code === "ECONNABORTED")
@@ -73,34 +76,169 @@ function CreditCard({ title, metric, icon: Icon }) {
   );
 }
 
-function SecondaryCard({ title, value, metric, description, children }) {
+const billingIndicators = [
+  {
+    title: "Payment reliability",
+    icon: Wallet,
+    key: "payment_reliability_indicator",
+    value: "pri_percentage",
+    description: "Recorded payments as a share of total billed obligations.",
+    details: [
+      ["Recorded payments", "total_recorded_payments", formatMoney],
+      ["Total obligations", "total_financial_obligations", formatMoney],
+    ],
+  },
+  {
+    title: "Billing volatility",
+    icon: ChartSpline,
+    key: "billing_volatility",
+    value: "billing_volatility_percentage",
+    description: "How much net invoice amounts vary from month to month.",
+    details: [
+      ["Average net invoice", "average_monthly_invoice", formatMoney],
+      ["Eligible billing months", "eligible_billing_months"],
+    ],
+  },
+  {
+    title: "On-time payment ratio",
+    icon: CalendarCheck,
+    key: "on_time_payment_ratio",
+    value: "otpr_percentage",
+    description: "Share of eligible bills settled by their due date.",
+    details: [
+      ["On-time bills", "on_time_bills"],
+      ["Eligible billing cycles", "total_billed_cycles"],
+    ],
+  },
+  {
+    title: "Average payment delay",
+    icon: Clock3,
+    key: "average_payment_delay",
+    value: "average_payment_delay_days",
+    unit: " days",
+    description:
+      "Days from due date to settlement. Negative values mean early payment.",
+    details: [["Settled bills", "total_settled_bills"]],
+  },
+];
+
+const billingPeriods = [
+  { key: "1_year", label: "Last 12 months" },
+  { key: "5_year", label: "Last 5 years" },
+];
+
+const unavailableReasons = {
+  fewer_than_six_eligible_billing_cycles:
+    "At least six eligible bills are required.",
+  no_settled_bills: "No bills have both a due date and a settlement date.",
+  bill_level_data_unavailable: "Bill-level records are required.",
+};
+
+function BillingComparison({ insights }) {
   return (
-    <section className="desk-card desk-metric">
-      <div className="desk-metric-heading">
-        <h3>{title}</h3>
-        <span className={`desk-status desk-status-${metric.data_status}`}>
-          {statusLabel[metric.data_status]}
-        </span>
-      </div>
-      <div className="desk-metric-value">
-        {value == null ? "—" : formatValue(value) + "%"}
-      </div>
-      <p>{description}</p>
-      <dl>{children}</dl>
-      {metric.warnings?.map((warning) => (
-        <p className="desk-metric-warning" key={warning}>
-          {warning}
-        </p>
-      ))}
-    </section>
+    <div className="desk-billing-grid">
+      {billingIndicators.map(
+        ({
+          title,
+          icon: Icon,
+          key,
+          value,
+          unit = "%",
+          description,
+          details,
+        }) => {
+          const periods = billingPeriods.map((period) => ({
+            ...period,
+            metric: insights[period.key]?.[key],
+          }));
+          return (
+            <section
+              className="desk-card desk-indicator"
+              key={key}
+              aria-label={title}
+            >
+              <header className="desk-indicator-heading">
+                <span className="desk-indicator-icon">
+                  <Icon size={19} aria-hidden="true" />
+                </span>
+                <div>
+                  <h3>{title}</h3>
+                  <p>{description}</p>
+                </div>
+              </header>
+              <div className="desk-indicator-periods">
+                {periods.map(({ label, metric }) => {
+                  const amount = metric?.[value];
+                  const status = metric?.data_status ?? "unavailable";
+                  const reason =
+                    amount == null && unavailableReasons[metric?.reason];
+                  return (
+                    <div
+                      className="desk-indicator-period"
+                      role="group"
+                      aria-label={label}
+                      key={label}
+                    >
+                      <h4>{label}</h4>
+                      {metric?.period_start && metric.period_end && (
+                        <p className="desk-indicator-dates">
+                          {formatMonth(metric.period_start)} –{" "}
+                          {formatMonth(metric.period_end)}
+                        </p>
+                      )}
+                      <strong className="desk-indicator-value">
+                        {amount == null ? (
+                          "—"
+                        ) : (
+                          <>
+                            {formatValue(amount)}
+                            <span>{unit}</span>
+                          </>
+                        )}
+                      </strong>
+                      <span className={`desk-status desk-status-${status}`}>
+                        {statusLabel[status]}
+                      </span>
+                      {reason && (
+                        <p className="desk-indicator-note">{reason}</p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <details className="desk-indicator-details">
+                <summary>Calculation details</summary>
+                {periods.map(({ label, metric }) => (
+                  <div className="desk-indicator-breakdown" key={label}>
+                    <h4>{label}</h4>
+                    <dl>
+                      {details.map(([name, field, format = formatValue]) => (
+                        <div key={field}>
+                          <dt>{name}</dt>
+                          <dd>{format(metric?.[field])}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    {metric?.warnings?.map((warning) => (
+                      <p className="desk-indicator-note" key={warning}>
+                        {warning}
+                      </p>
+                    ))}
+                  </div>
+                ))}
+              </details>
+            </section>
+          );
+        },
+      )}
+    </div>
   );
 }
 
 function FinancialSummary({ result, billing, retryBilling }) {
   const { customer, primary_metrics: credit } = result;
   const coverage = billing?.data?.coverage;
-  const pri = billing?.data?.secondary_metrics.payment_reliability_indicator;
-  const volatility = billing?.data?.secondary_metrics.billing_volatility;
+  const insights = billing?.data?.insights;
 
   return (
     <>
@@ -135,16 +273,10 @@ function FinancialSummary({ result, billing, retryBilling }) {
       </div>
       <div className="desk-section-heading">
         <h2>Billing indicators</h2>
-        {coverage && (
-          <p>
-            {coverage.available_billing_months.length} of{" "}
-            {coverage.requested_period_months} billing months available
-          </p>
-        )}
       </div>
       {billing?.loading && (
         <p className="desk-notice" role="status">
-          <LoadingSpinner /> Loading billing indicators from S3…
+          <LoadingSpinner /> Loading billing indicators…
         </p>
       )}
       {billing?.error && (
@@ -155,56 +287,19 @@ function FinancialSummary({ result, billing, retryBilling }) {
           </button>
         </div>
       )}
-      {pri && volatility && (
-        <div className="desk-secondary-grid">
-          <SecondaryCard
-            title="Payment reliability"
-            value={pri.pri_percentage}
-            metric={pri}
-            description="Recorded payments as a share of the opening balance plus net invoices."
-          >
-            <div>
-              <dt>Recorded payments</dt>
-              <dd>{formatMoney(pri.total_recorded_payments)}</dd>
-            </div>
-            <div>
-              <dt>Total obligations</dt>
-              <dd>{formatMoney(pri.total_financial_obligations)}</dd>
-            </div>
-          </SecondaryCard>
-          <SecondaryCard
-            title="Billing volatility"
-            value={volatility.billing_volatility_percentage}
-            metric={volatility}
-            description="Month-to-month variation in net invoice amounts."
-          >
-            <div>
-              <dt>Average net invoice</dt>
-              <dd>{formatMoney(volatility.average_monthly_invoice)}</dd>
-            </div>
-            <div>
-              <dt>Eligible billing months</dt>
-              <dd>{volatility.eligible_billing_months}</dd>
-            </div>
-          </SecondaryCard>
-        </div>
-      )}
+      {insights && <BillingComparison insights={insights} />}
     </>
   );
 }
-
 export default function FinancialOverviewPage() {
   const { user, logout } = useAuth();
   const { section } = useParams();
   const history = section === "history";
-  const [identifierType, setIdentifierType] = useState("account_number");
   const [identifier, setIdentifier] = useState("");
   const [result, setResult] = useState(null);
   const [billing, setBilling] = useState(null);
-  const [choices, setChoices] = useState([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [period, setPeriod] = useState(6);
   const [historyResponse, setHistoryResponse] = useState(null);
   const [historyRetry, setHistoryRetry] = useState(0);
   const currentSearch = useRef(null);
@@ -212,7 +307,6 @@ export default function FinancialOverviewPage() {
   const loadedHistory =
     historyResponse &&
     historyResponse.account === account &&
-    historyResponse.period === period &&
     historyResponse.attempt === historyRetry
       ? historyResponse
       : null;
@@ -223,12 +317,12 @@ export default function FinancialOverviewPage() {
     if (!history || !account || loadedHistory) return;
     const request = new AbortController();
     getOverview(
-      { account_number: account, period_months: period, include_history: true },
+      { account_number: account, period_months: 60, include_history: true },
       request.signal,
     ).then(
       (data) => {
         if (!request.signal.aborted)
-          setHistoryResponse({ account, period, attempt: historyRetry, data });
+          setHistoryResponse({ account, attempt: historyRetry, data });
       },
       (failure) => {
         if (request.signal.aborted) return;
@@ -238,20 +332,23 @@ export default function FinancialOverviewPage() {
         }
         setHistoryResponse({
           account,
-          period,
           attempt: historyRetry,
           error: requestMessage(failure),
         });
       },
     );
     return () => request.abort();
-  }, [history, account, period, loadedHistory, historyRetry, logout]);
+  }, [history, account, loadedHistory, historyRetry, logout]);
 
   async function loadBilling(accountNumber, signal) {
     setBilling({ loading: true });
     try {
       const data = await getOverview(
-        { account_number: accountNumber, section: "billing" },
+        {
+          account_number: accountNumber,
+          section: "billing",
+          period_months: 12,
+        },
         signal,
       );
       if (signal.aborted) return;
@@ -280,7 +377,6 @@ export default function FinancialOverviewPage() {
     const request = new AbortController();
     currentSearch.current = request;
     setError("");
-    setChoices([]);
     setResult(null);
     setBilling(null);
     setHistoryResponse(null);
@@ -300,10 +396,7 @@ export default function FinancialOverviewPage() {
         await logout();
         return;
       }
-      const options = failure.response?.data?.accounts;
-      if (failure.response?.status === 409 && options?.length)
-        setChoices(options);
-      else setError(requestMessage(failure));
+      setError(requestMessage(failure));
     } finally {
       if (!request.signal.aborted) setPending(false);
     }
@@ -320,12 +413,11 @@ export default function FinancialOverviewPage() {
   function submit(event) {
     event.preventDefault();
     if (!identifier.trim()) {
-      setError("Enter an identifier to search.");
+      setError("Enter a billing account number.");
       return;
     }
     void lookup({
-      identifier: identifier.trim(),
-      identifier_type: identifierType,
+      account_number: identifier.trim(),
     });
   }
 
@@ -382,27 +474,14 @@ export default function FinancialOverviewPage() {
         </div>
         {!history && (
           <form className="desk-card desk-search" onSubmit={submit}>
-            <label className="desk-search-type">
-              Search by
-              <select
-                value={identifierType}
-                onChange={(event) => setIdentifierType(event.target.value)}
-              >
-                <option value="account_number">Billing account</option>
-                <option value="cr_number">CR number</option>
-                <option value="product_serial_num">
-                  Product serial number
-                </option>
-              </select>
-            </label>
             <label className="desk-search-field">
-              Customer identifier
+              Billing account number
               <span>
                 <Search size={18} />
                 <input
                   value={identifier}
                   onChange={(event) => setIdentifier(event.target.value)}
-                  placeholder="Enter an exact identifier"
+                  placeholder="Enter the billing account number"
                   maxLength={128}
                   autoComplete="off"
                 />
@@ -424,22 +503,6 @@ export default function FinancialOverviewPage() {
             Looking up authorized account records…
           </p>
         )}
-        {!history && choices.length > 0 && (
-          <section className="desk-card desk-matches">
-            <h2>Choose a billing account</h2>
-            {choices.map((choice) => (
-              <button
-                className="desk-secondary"
-                key={choice.account_number}
-                onClick={() =>
-                  lookup({ account_number: choice.account_number })
-                }
-              >
-                {choice.account_number} <ArrowRight size={16} />
-              </button>
-            ))}
-          </section>
-        )}
         {!history && result && (
           <FinancialSummary
             result={result}
@@ -449,15 +512,15 @@ export default function FinancialOverviewPage() {
             }
           />
         )}
-        {!history && !result && !pending && !choices.length && !error && (
+        {!history && !result && !pending && !error && (
           <section className="desk-card desk-empty">
             <span>
               <FileSearch size={30} />
             </span>
             <h2>Find a customer account</h2>
             <p>
-              Enter an identifier to see the account’s credit score, credit
-              rank, and billing indicators.
+              Enter a billing account number to see the account’s credit score,
+              credit rank, and billing indicators.
             </p>
           </section>
         )}
@@ -474,12 +537,7 @@ export default function FinancialOverviewPage() {
         )}
         {history && result && (
           <>
-            <FinancialHistory
-              result={loadedHistory?.data ?? result}
-              period={period}
-              setPeriod={setPeriod}
-              loading={!loadedHistory}
-            />
+            <FinancialHistory result={loadedHistory?.data ?? result} />
             {!loadedHistory && (
               <p className="desk-notice" role="status">
                 <LoadingSpinner /> Loading historical records…

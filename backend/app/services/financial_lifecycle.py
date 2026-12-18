@@ -1,6 +1,8 @@
 import asyncio
 from time import monotonic
 
+import duckdb
+
 from app.core.logging import event
 from app.services.customer_service import CustomerService
 from app.services.dataset_sync_service import DatasetSync, KINDS
@@ -17,7 +19,7 @@ def create_financial_service(settings):
     if settings.financial_data_source == "duckdb_local":
         try:
             return CustomerService(settings, LocalDuckDBIndex(settings))
-        except (OSError, ValueError):
+        except (OSError, ValueError, duckdb.Error):
             event("local_duckdb_initialization_failed", warning=True)
             return CustomerService(settings, startup_error="local_duckdb_initialization_failed")
     source = (
@@ -33,7 +35,7 @@ def create_financial_service(settings):
 
 
 async def maintain_financial_data(service: CustomerService, stopping: asyncio.Event):
-    if service.sync is None:
+    if service.sync is None or service.local:
         return
     kinds = ("BA", "CR", "insights", "billing") if service.direct else KINDS
     intervals = {

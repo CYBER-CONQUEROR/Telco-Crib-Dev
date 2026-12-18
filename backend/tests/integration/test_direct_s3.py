@@ -67,8 +67,8 @@ def test_direct_reads_csv_and_parquet_and_respects_entitlements(direct_api):
         ("account_number", "000125", 200),  # Present only in a billing CSV.
         ("account_number", "000126", 404),  # Entitled and absent.
         ("account_number", "999999", 404),  # Present in the source and outside the policy.
-        ("product_serial_num", "0010", 200),
-        ("cr_number", "CR-001", 200),
+        ("product_serial_num", "0010", 422),
+        ("cr_number", "CR-001", 422),
     ):
         response = client.post("/api/v1/customers/search", headers=headers,
                                json={"identifier_type": kind, "identifier": identifier})
@@ -94,12 +94,8 @@ def test_authenticated_lookup_requires_login_but_no_bank_entitlements(direct_api
     service.settings.financial_entitlements_json = {}
     service.settings.financial_lookup_access = "authenticated"
 
-    for kind, identifier in (
-        ("account_number", "999999"),
-        ("cr_number", "CR-001"),
-        ("product_serial_num", "0010"),
-    ):
-        body = {"identifier_type": kind, "identifier": identifier}
+    for identifier in ("999999", "000123"):
+        body = {"identifier_type": "account_number", "identifier": identifier}
         assert client.post("/api/v1/customers/search", json=body).status_code == 401
         response = client.post("/api/v1/customers/search", json=body, headers=headers)
         assert response.status_code == 200, response.text

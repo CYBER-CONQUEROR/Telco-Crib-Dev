@@ -69,7 +69,7 @@ Protected endpoints require the bearer token. If the token is missing or invalid
 
 `POST /api/v1/customers/search`
 
-Requires authentication. This performs an exact identifier lookup and returns account choices the authenticated bank is allowed to access.
+Requires authentication. This performs an exact billing account lookup. Preserve leading zeros.
 
 Request:
 
@@ -80,11 +80,7 @@ Request:
 }
 ```
 
-Allowed `identifier_type` values:
-
-- `account_number`
-- `cr_number`
-- `product_serial_num`
+The optional `identifier_type` field accepts `account_number`.
 
 Response (`200`):
 
@@ -99,7 +95,7 @@ Response (`200`):
 }
 ```
 
-Use the returned `account_number` in the overview request. A CR-number or product lookup can return more than one account choice.
+Use the returned `account_number` in the overview request.
 
 ## 3. Customer financial overview
 
@@ -111,10 +107,10 @@ Request fields:
 
 | Field | Type | Required | Notes |
 |---|---|---:|---|
-| `identifier_type` | string | No | `account_number`, `cr_number`, or `product_serial_num`. Defaults to `account_number`. |
+| `identifier_type` | string | No | Accepts `account_number` and defaults to that value. |
 | `identifier` | string | One identifier required | Exact identifier value. |
 | `account_number` | string | One identifier required | Alternative to `identifier`; only for account-number lookup. |
-| `period_months` | integer | No | Currently accepts `6` or `12`. Defaults to backend setting (normally 12). |
+| `period_months` | integer | No | Accepts `6`, `12`, or `60`. Defaults to `DEFAULT_ANALYSIS_PERIOD_MONTHS`. |
 | `as_of_month` | string | No | Month in `YYYY-MM` format. |
 | `include_history` | boolean | No | Defaults to `false`. History is allowed only with `section: "full"`. |
 | `section` | string | No | `full` (default), `credit`, or `billing`. |
@@ -196,14 +192,14 @@ Response structure (`200`; values below are illustrative):
     "1_year": {
       "payment_reliability_indicator": { "pri_percentage": 92.86, "data_status": "available" },
       "billing_volatility": { "billing_volatility_percentage": 40.82, "data_status": "available" },
-      "on_time_payment_ratio": { "otpr_percentage": null, "on_time_bills": 0, "total_billed_cycles": 0, "data_status": "unavailable", "reason": "bill_level_parquet_required" },
-      "average_payment_delay": { "average_payment_delay_days": null, "total_settled_bills": 0, "data_status": "unavailable", "reason": "bill_level_parquet_required" }
+      "on_time_payment_ratio": { "otpr_percentage": null, "on_time_bills": 0, "total_billed_cycles": 0, "data_status": "unavailable", "reason": "bill_level_data_unavailable" },
+      "average_payment_delay": { "average_payment_delay_days": null, "total_settled_bills": 0, "data_status": "unavailable", "reason": "bill_level_data_unavailable" }
     },
     "5_year": {
       "payment_reliability_indicator": { "pri_percentage": 88.4, "data_status": "available" },
       "billing_volatility": { "billing_volatility_percentage": 35.2, "data_status": "available" },
-      "on_time_payment_ratio": { "otpr_percentage": null, "on_time_bills": 0, "total_billed_cycles": 0, "data_status": "unavailable", "reason": "bill_level_parquet_required" },
-      "average_payment_delay": { "average_payment_delay_days": null, "total_settled_bills": 0, "data_status": "unavailable", "reason": "bill_level_parquet_required" }
+      "on_time_payment_ratio": { "otpr_percentage": null, "on_time_bills": 0, "total_billed_cycles": 0, "data_status": "unavailable", "reason": "bill_level_data_unavailable" },
+      "average_payment_delay": { "average_payment_delay_days": null, "total_settled_bills": 0, "data_status": "unavailable", "reason": "bill_level_data_unavailable" }
     }
   },
   "coverage": {
@@ -234,9 +230,9 @@ Response structure (`200`; values below are illustrative):
 **Important response notes:**
 
 - The actual `insights.1_year` and `insights.5_year` objects contain the same metric groups as `secondary_metrics`: PRI, billing volatility (CV), OTPR, and APD. Their values and availability depend on the configured data source and data coverage. The numeric values above are illustrative only. Use Swagger or a live response for actual values and complete nested fields.
-- `secondary_metrics` represents the selected overview period. `period_months` currently accepts 6 or 12; the separate `insights` map is generated for 1 year and 5 years.
+- `secondary_metrics` represents the selected overview period. The separate `insights` map contains 12-month and 60-month indicators.
 - Metric values can be `null`. Always inspect each metric's `data_status` (`available`, `partial`, `unavailable`, `stale`, or `invalid_data`) and optional `reason`/ `warnings`; do not treat a missing value as zero.
-- If `include_history: true`, `history` is an array of month-by-month entries. Each entry can include `month`, `credit`, `invoice`, `payments`, `opening_balance`, and `outstanding_balance`.
+- With `include_history: true`, `history` contains monthly credit, invoice, payment, and balance records. When billing data exists for a month, `billing_indicators` contains `payment_reliability`, `billing_volatility`, `on_time_payment_ratio`, and `average_payment_delay` for the 12 months ending in that month. Each indicator has a nullable `value` and a `data_status`. Use `period_months: 60` to include the five-year billing window even when credit snapshots are newer.
 - Credit values can be unavailable while billing indicators are still returned.
 - The API restricts lookup to the authenticated bank's configured account entitlements.
 
@@ -290,9 +286,8 @@ Relevant HTTP statuses:
 | 401 | Missing/invalid authentication or login credentials. |
 | 403 | Bank has no configured financial lookup access. |
 | 404 | No accessible account matches the supplied identifier. |
-| 409 | Account selection is ambiguous; inspect the returned `accounts` array. |
 | 413 | Request body exceeds the configured request-size limit. |
-| 422 | Invalid request fields or unsupported/unverified lookup mapping. |
+| 422 | Invalid request fields or unsupported identifier type. |
 | 429 | Rate limit reached; retry after a short delay. |
 | 503 | Required authentication/financial data is unavailable, stale, or temporarily busy. |
 
@@ -303,12 +298,10 @@ The exact `code` and `detail` depend on the failure. Handle status codes and res
 1. Call `POST /api/v1/auth/login` with the bank user's credentials.
 2. Keep the returned `access_token` in memory and send it as `Authorization: Bearer <token>` on protected requests.
 3. Optionally call `GET /api/v1/auth/me` to confirm the session/profile.
-4. Call `POST /api/v1/customers/search` with the selected identifier type and exact identifier.
-5. Let the user choose an account if multiple account choices are returned.
-6. Call `POST /api/v1/customers/overview` with the chosen `account_number` and requested options.
-7. Display metric values together with their `data_status`, coverage, and warnings.
-8. Use `GET /api/v1/data/availability` when the UI needs to show financial dataset readiness.
-9. On logout, discard the in-memory token. If the page reloads and the token was not persisted, ask the user to sign in again.
+4. Call `POST /api/v1/customers/overview` with the exact `account_number`. Use the optional search endpoint when only account confirmation is needed.
+5. Display metric values together with their `data_status`, coverage, and warnings.
+6. Use `GET /api/v1/data/availability` when the UI needs to show financial dataset readiness.
+7. On logout, discard the in-memory token. If the page reloads, ask the user to sign in again.
 
 Example protected request header:
 

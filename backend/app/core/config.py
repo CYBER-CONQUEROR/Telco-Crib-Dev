@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,7 +35,10 @@ class Settings(BaseSettings):
     financial_data_source: Literal["disabled", "s3", "s3_direct", "synthetic", "duckdb_local"] = "disabled"
     financial_lookup_access: Literal["bank_entitlements", "authenticated"] = "bank_entitlements"
     financial_synthetic_dir: Path = Path("local-data/synthetic-financial")
-    financial_duckdb_path: Path = Path("local-data/telcocrib.duckdb")
+    financial_duckdb_path: Path = Field(
+        default=Path("local-data/telcocrib.duckdb"),
+        validation_alias=AliasChoices("financial_duckdb_path", "duckdb_snapshot_path"),
+    )
     financial_entitlements_file: Path | None = None
     financial_entitlements_json: dict[str, list[str]] = Field(default_factory=dict, repr=False)
     s3_billing_prefix: str = "Billing data/"
@@ -48,13 +51,18 @@ class Settings(BaseSettings):
     duckdb_memory_limit: str = "512MB"
     duckdb_temp_dir: Path | None = None
     duckdb_extension_directory: Path | None = None
-    default_analysis_period_months: int = Field(default=12, ge=6, le=60)
+    default_analysis_period_months: Literal[6, 12, 60] = 6
     billing_date_format: str = "%m/%d/%Y"
     billing_due_date_format: str = "%m/%d/%Y"
     financial_billing_grain: Literal["unverified", "account_month_repeated", "product_month"] = "unverified"
     financial_billing_account_link_verified: bool = False
     financial_cr_lookup_verified: bool = False
     financial_product_lookup_verified: bool = False
+
+    @field_validator("financial_data_source", mode="before")
+    @classmethod
+    def snapshot_source(cls, value):
+        return "duckdb_local" if value == "duckdb_snapshot" else value
 
     @field_validator(
         "local_auth_csv_path", "financial_entitlements_file", "duckdb_temp_dir", "financial_duckdb_path",
@@ -98,18 +106,18 @@ class Settings(BaseSettings):
             or self.financial_data_source not in {"s3_direct", "duckdb_local"}
             or (self.app_env == "development" and self.auth_data_source != "s3")
         ):
-            raise ValueError("Authenticated lookup access requires loopback-only development or test mode.")
-        if self.financial_data_source in {"synthetic", "duckdb_local"} and (
+            raise ValueError("Authenticated lookup access requires loopback-only direct-S3 or DuckDB development or test mode.")
+        if self.financial_data_source == "synthetic" and (
             self.app_env == "production" or self.app_host not in {"127.0.0.1", "::1", "localhost"}
         ):
-            raise ValueError("Local financial data requires a loopback non-production environment.")
+            raise ValueError("Synthetic financial data requires a loopback non-production environment.")
         if self.financial_cache_max_staleness_seconds <= max(
             self.billing_cache_refresh_interval_seconds, self.credit_cache_refresh_interval_seconds
         ):
             raise ValueError("Financial staleness must exceed both refresh intervals.")
         if self.financial_entitlements_file and self.financial_entitlements_json:
             raise ValueError("Configure only one financial entitlement source.")
-        if self.financial_data_source not in {"disabled", "s3_direct"}:
+        if self.financial_data_source in {"s3", "synthetic"}:
             financial = self.financial_cache_dir.resolve()
             authentication = self.data_cache_dir.resolve()
             if financial.is_relative_to(authentication) or authentication.is_relative_to(financial):

@@ -6,11 +6,11 @@ Phase 2 adds protected exact customer search, an account overview, and independe
 
 | Method and path | Contract |
 | --- | --- |
-| `POST /api/v1/customers/search` | Sends `identifier_type` and an exact string `identifier`. Returns authorized account choices. |
-| `POST /api/v1/customers/overview` | Sends `account_number` or an identifier pair, optional `period_months` (6, 12, or 60), and optional `as_of_month` (`YYYY-MM`). Returns credit score/rank, plus `insights.1_year` and `insights.5_year`, each containing PRI, CV, OTPR, and APD, with coverage. |
+| `POST /api/v1/customers/search` | Sends an exact billing account number as the string `identifier`. The optional `identifier_type` accepts only `account_number`. Preserve leading zeros. |
+| `POST /api/v1/customers/overview` | Sends `account_number`, optional `period_months` (6, 12, or 60), and optional `as_of_month` (`YYYY-MM`). Returns credit score and rank, plus `insights.1_year` and `insights.5_year`, each containing PRI, CV, OTPR, and APD with coverage. Set `include_history: true` on a full overview to receive monthly records. |
 | `GET /api/v1/data/availability` | Returns authenticated, non-sensitive financial readiness, real detected billing months, the available BA/CR snapshot months, source freshness, and sanitized failure codes. |
 
-Send the bearer token issued by Phase 1. An overview with multiple authorized matches returns 409 and account choices. An unauthorized or nonexistent account outside a bank's entitlement mapping receives the same 404. Requests are rate-limited by client IP and bank. A request can return valid billing indicators even when credit values are unavailable. Credit never uses snapshots newer than the selected month. The default month is the newest validated billing month, with BA latest applicable fallback when billing has no current month.
+Send the bearer token issued by Phase 1. Unauthorized and nonexistent accounts both return 404. Requests are rate-limited by client IP and bank. A request can return valid billing indicators when credit values are unavailable. Both insight windows end at the newest available billing month unless the request sets `as_of_month`.
 
 
 ### Run with the local DuckDB financial database
@@ -23,7 +23,11 @@ FINANCIAL_LOOKUP_ACCESS=authenticated
 FINANCIAL_DUCKDB_PATH=local-data/telcocrib.duckdb
 ```
 
-This mode is restricted to loopback development/test use. It opens the database read-only, reads billing rows from `billing_records`, and reads credit snapshots from `account_credit_monthly`. Billing insights are calculated for the latest available billing month over both 12-month and 60-month windows. Credit values use the latest snapshot not later than the requested `as_of_month`, or the latest available snapshot when no month is supplied.
+The backend opens the prepared file read-only and queries `billing_records` and `credit_ba_snapshots` directly. The older `duckdb_snapshot` source name and `DUCKDB_SNAPSHOT_PATH` still work. `FINANCIAL_LOOKUP_ACCESS=authenticated` is for loopback testing. For a hosted deployment, use `FINANCIAL_LOOKUP_ACCESS=bank_entitlements` with a configured account policy.
+
+Billing insights cover 12 and 60 months. The on-time payment ratio divides bills settled on or before their due date by all bills with a positive net invoice and a recorded due date. The ratio requires at least six eligible bills. Average payment delay uses settled bills with recorded due dates. Negative days represent early payment. The billing calculations use the latest identifiable version of each bill and report missing or ambiguous periods.
+
+The dashboard requests `{"account_number":"000123","period_months":60,"include_history":true}` for Historical Analysis. The history includes monthly credit snapshots, net invoices, recorded payments, opening and outstanding balances, and rolling 12-month billing indicators. The 60-month request retains the full billing window when credit snapshots extend further. Missing observations stay null. Each rolling indicator includes its data status.
 
 Start the API from the `backend` directory with `python -m app.main`. The local DuckDB file is not included in the application package or Git repository.
 
@@ -55,7 +59,7 @@ Place a reviewed bank-to-account JSON map outside the application tree with rest
 - `FINANCIAL_CACHE_DIR` and `DUCKDB_TEMP_DIR` control protected data/spill storage. Keep them on encrypted storage outside any web root. Keep the authentication cache separate.
 - `DUCKDB_MEMORY_LIMIT` is per connection. Conversion is single-writer and DuckDB spills to disk. Account lookups use independent connections and Parquet filters.
 - `BILLING_DATE_FORMAT` and `BILLING_DUE_DATE_FORMAT` are strict parse formats. Defaults follow the brief's month/day/year example and are pending production verification.
-- `FINANCIAL_BILLING_GRAIN`, `FINANCIAL_BILLING_ACCOUNT_LINK_VERIFIED`, `FINANCIAL_CR_LOOKUP_VERIFIED`, and `FINANCIAL_PRODUCT_LOOKUP_VERIFIED` gate calculations and joins. `DEFAULT_ANALYSIS_PERIOD_MONTHS` defaults to 12; the response includes both 12-month and 60-month insight windows.
+- `FINANCIAL_BILLING_GRAIN` and `FINANCIAL_BILLING_ACCOUNT_LINK_VERIFIED` gate legacy billing calculations. `DEFAULT_ANALYSIS_PERIOD_MONTHS` sets the default for the selected period metrics. The response includes both 12-month and 60-month insight windows.
 
 Sync uses conditional S3 reads, local versioned artifacts and atomically published manifests. Numeric Parquet row groups are sorted for account filtering, and lookups skip billing files outside the selected months. Unchanged files are reused and each published group remains available until its freshness limit. Run one application process per cache root. Stop it before pruning artifact generations. Data requests do not trigger synchronization.
 

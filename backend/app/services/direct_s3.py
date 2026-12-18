@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import duckdb
 
 from app.services.dataset_sync_service import Artifact, DatasetIndex, Snapshot, object_period
-from app.services.dataset_validation_service import FinancialDataInvalid, PARQUET, validate_other
+from app.services.dataset_validation_service import BILLING_COLUMNS, CSV, FinancialDataInvalid, PARQUET, validate_other
 
 
 def _sql_string(value: str) -> str:
@@ -46,7 +46,7 @@ class DirectDatasetIndex(DatasetIndex):
         prefix = self.prefix(kind)
         planned = []
         for source in self.source.list(prefix):
-            period = object_period(source.key, prefix, kind, self.settings.s3_customer_insights_key)
+            period = object_period(source.key, prefix, kind, self.settings.s3_customer_insights_key, billing_parquet=True)
             if period is not None:
                 planned.append((source, period))
         if len({period for _, period in planned}) != len(planned):
@@ -82,16 +82,23 @@ class DirectDatasetIndex(DatasetIndex):
         return Artifact(source, source.fingerprint("s3_direct"), uri, period, months)
 
     def _billing_months(self, db, uri):
-        required = {"account_no", "bill_dtm", "payment_due_dtm", "bill_settled_dtm", "bill_seq", "bill_version", "invoice_no", "balance_fwd_amt", "invoice_net_amt", "outstanding_debt_amt", "payments_amt"}
-        names = {row[0] for row in db.execute(f"DESCRIBE SELECT * FROM {PARQUET}", [uri]).fetchall()}
+        csv = uri.lower().endswith(".csv")
+        reader = CSV if csv else PARQUET
+        required = set(BILLING_COLUMNS) if csv else {
+            "account_no", "bill_dtm", "payment_due_dtm", "bill_settled_dtm", "bill_seq", "bill_version",
+            "invoice_no", "balance_fwd_amt", "invoice_net_amt", "outstanding_debt_amt", "payments_amt",
+        }
+        names = {row[0] for row in db.execute(f"DESCRIBE SELECT * FROM {reader}", [uri]).fetchall()}
         if not required <= names:
             raise FinancialDataInvalid("billing_schema_mismatch")
+        bill_date = "strptime(nullif(trim(bill_dtm), ''), ?)::DATE" if csv else "try_cast(bill_dtm AS DATE)"
+        params = [self.settings.billing_date_format, uri] if csv else [uri]
         rows = db.execute(f"""
-            SELECT DISTINCT CASE WHEN account_no <> '' AND bill_date IS NOT NULL
+            SELECT DISTINCT CASE WHEN account_no <> '' AND year(bill_date) BETWEEN 1 AND 9999
                 THEN strftime(bill_date, '%Y-%m') END AS month
-            FROM (SELECT trim(account_no) account_no, try_cast(bill_dtm AS DATE) bill_date FROM {PARQUET})
+            FROM (SELECT trim(account_no) account_no, {bill_date} bill_date FROM {reader})
             ORDER BY month
-        """, [uri]).fetchall()
+        """, params).fetchall()
         if not rows or any(month is None for (month,) in rows):
             raise FinancialDataInvalid("billing_invalid_identifiers_or_dates")
         return tuple(month for (month,) in rows)

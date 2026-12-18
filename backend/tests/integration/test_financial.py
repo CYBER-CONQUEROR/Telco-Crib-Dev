@@ -65,22 +65,19 @@ def test_overview_preserves_ids_and_produces_requested_examples(financial_api):
     assert _overview(client, headers, as_of_month="2025-12").json()["primary_metrics"]["credit_score"]["value"] is None
 
 
-def test_exact_authorized_search_ambiguous_cr_and_product(financial_api):
+def test_exact_authorized_search_accepts_only_account_numbers(financial_api):
     client, headers = financial_api
     def search(kind, value):
         return client.post("/api/v1/customers/search", json={"identifier_type": kind, "identifier": value},
                            headers=headers)
     assert search("account_number", "123").status_code == 404
     assert search("account_number", "000123").status_code == 200
-    current = search("cr_number", "CR-001")
-    assert [row["account_number"] for row in current.json()["accounts"]] == ["000123"]
-    result = client.post("/api/v1/customers/overview", json={
-        "identifier_type": "cr_number", "identifier": "CR-001", "as_of_month": "2026-06"
-    }, headers=headers)
-    assert result.status_code == 409
-    assert [choice["account_number"] for choice in result.json()["accounts"]] == ["000123", "000124"]
-    product = search("product_serial_num", "0010")
-    assert product.json()["accounts"] == [{"account_number": "000123", "cr_number": None}]
+    for kind, identifier in (("cr_number", "CR-001"), ("product_serial_num", "0010")):
+        assert search(kind, identifier).status_code == 422
+        result = client.post("/api/v1/customers/overview", json={
+            "identifier_type": kind, "identifier": identifier, "as_of_month": "2026-06"
+        }, headers=headers)
+        assert result.status_code == 422
     assert search("account_number", "999999").status_code == 404
     assert _overview(client, {}, as_of_month="2026-06").status_code == 401
 
@@ -146,3 +143,18 @@ def test_history_uses_exact_credit_snapshots_and_verified_billing(financial_api)
     assert history[-1]["invoice"] == 3000
     assert history[-1]["payments"] == 3000
     assert history[-1]["outstanding_balance"] == 9000
+    indicators = history[-1]["billing_indicators"]
+    assert indicators["payment_reliability"] == {"value": None, "data_status": "unavailable"}
+    assert indicators["billing_volatility"] == {"value": 40.82, "data_status": "partial"}
+    assert indicators["on_time_payment_ratio"]["value"] is None
+
+
+def test_five_year_history_keeps_billing_months_when_credit_is_newer(financial_api):
+    client, headers = financial_api
+    response = _overview(client, headers, include_history=True, period_months=60)
+    assert response.status_code == 200, response.text
+    history = response.json()["history"]
+    assert history[0]["month"] == "2021-07"
+    assert history[-1]["month"] == "2026-08"
+    assert history[-1]["credit"]["credit_score"]["value"] == 52
+    assert history[-1]["billing_indicators"] is None

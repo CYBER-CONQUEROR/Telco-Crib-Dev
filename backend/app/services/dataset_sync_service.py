@@ -21,19 +21,25 @@ from app.services.dataset_validation_service import (
 from app.services.financial_source import FinancialObject
 
 MONTHS = {month.upper(): i for i, month in enumerate(calendar.month_name) if i}
-BILLING = re.compile(r"DIM_BILL_([0-9]{4})_masked\.parquet")
+BILLING = re.compile(r"DIM_BILL_([0-9]{4})_masked\.csv")
+BILLING_PARQUET = re.compile(r"DIM_BILL_([0-9]{4})(?:_all)?_masked\.parquet")
 CREDIT = re.compile(r"CCW_(BA|CR)_([A-Z]+)_([0-9]{4})_masked\.parquet")
 KINDS = ("billing", "BA", "CR", "insights")
 FORMAT_VERSION = "1"
 
 
-def object_period(key: str, prefix: str, kind: str, insights_key: str) -> str | None:
+def object_period(key: str, prefix: str, kind: str, insights_key: str, *, billing_parquet=False) -> str | None:
     if kind == "insights":
         return "" if key == insights_key else None
     if not key.startswith(prefix):
         return None
     name = key[len(prefix):]
-    match = (BILLING if kind == "billing" else CREDIT).fullmatch(name)
+    if kind == "billing":
+        match = BILLING.fullmatch(name)
+        if not match and billing_parquet:
+            match = BILLING_PARQUET.fullmatch(name)
+    else:
+        match = CREDIT.fullmatch(name)
     if not match:
         return None
     if kind == "billing":

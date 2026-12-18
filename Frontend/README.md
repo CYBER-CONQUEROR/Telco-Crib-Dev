@@ -9,7 +9,7 @@ The JavaScript stack is React, Vite, Tailwind CSS, React Router, Axios, React Co
 Use Node.js 22.13+ on the 22.x line, or Node.js 24 or later.
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
@@ -20,7 +20,7 @@ Open the URL printed by Vite. The sign-in form uses the Python backend by defaul
 
 Correct credentials open `/financial-overview`. Invalid credentials open `/login-error`. Blank fields show inline feedback. The bearer token is kept in memory. Logout, token expiry, and a full page refresh return you to sign-in.
 
-For live lookups, run the backend in `FINANCIAL_DATA_SOURCE=s3_direct` mode with bank-to-account entitlements. Search by exact billing account, CR number, or product serial number. The backend controls which identifier mappings are enabled. Historical Analysis supports six- and twelve-month windows for the selected account.
+For lookups against the prepared data, follow the [shared DuckDB snapshot setup](../README.md#test-with-a-shared-duckdb-snapshot) and search by exact billing account number. Financial Overview compares both billing periods per indicator and exposes supporting values under **Calculation details**. In Historical Analysis, select a range from three months to five years for each chart. Hover, tap, or use the arrow keys on a focused chart to inspect exact values.
 
 ## Configuration and production
 
@@ -35,7 +35,7 @@ Serve `dist/` with an HTML fallback to `index.html` for frontend routes. Route `
 
 ### Python API contract
 
-The browser sends `{ email, password }` to `POST /auth/login`, then sends the returned bearer token to `GET /auth/me` and displays the verified profile. Financial Overview uses `POST /customers/overview`. Historical Analysis requests the same endpoint with `include_history: true` and the selected `period_months`. Logout clears the token from the browser. The backend enforces JWT validity, active account status, and financial entitlements on protected requests.
+The browser sends `{ email, password }` to `POST /auth/login`, then sends the returned bearer token to `GET /auth/me` and displays the verified profile. Financial Overview requests credit and billing separately from `POST /customers/overview`. Historical Analysis requests the same endpoint with `include_history: true` and `period_months: 60`. Chart filters apply to the returned history in the browser. Logout clears the token from the browser. The backend enforces JWT validity, active account status, and configured lookup permissions on protected requests.
 
 ## Source layout
 

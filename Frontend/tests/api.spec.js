@@ -113,7 +113,7 @@ test("returns to sign-in when the bearer token expires", async ({ page }) => {
   await expect(page).toHaveURL("/login");
 });
 
-test("selects an authorized account and loads recorded history", async ({
+test("looks up an exact billing account and shows both billing periods", async ({
   page,
 }) => {
   await stubBearerSession(page);
@@ -129,18 +129,30 @@ test("selects an authorized account and loads recorded history", async ({
       as_of_month: "2026-06",
     },
   };
+  const billingMetrics = (percentage, days) => ({
+    payment_reliability_indicator: {
+      pri_percentage: 92.86,
+      data_status: "available",
+    },
+    billing_volatility: {
+      billing_volatility_percentage: 40.82,
+      data_status: "partial",
+    },
+    on_time_payment_ratio: {
+      otpr_percentage: percentage,
+      data_status: "available",
+    },
+    average_payment_delay: {
+      average_payment_delay_days: days,
+      data_status: "available",
+    },
+  });
   const overview = {
     customer: { account_number: "000123", cr_number: "CR-001" },
     primary_metrics: credit,
-    secondary_metrics: {
-      payment_reliability_indicator: {
-        pri_percentage: 92.86,
-        data_status: "available",
-      },
-      billing_volatility: {
-        billing_volatility_percentage: 40.82,
-        data_status: "partial",
-      },
+    insights: {
+      "1_year": billingMetrics(75, 2),
+      "5_year": billingMetrics(80, 3),
     },
     coverage: {
       billing_as_of_month: "2026-06",
@@ -151,54 +163,87 @@ test("selects an authorized account and loads recorded history", async ({
   await page.route("**/test-api/customers/overview", (route) => {
     expect(route.request().headers().authorization).toBe(`Bearer ${token}`);
     const body = route.request().postDataJSON();
-    if (body.identifier_type === "cr_number") {
-      return route.fulfill({
-        status: 409,
-        json: {
-          accounts: [
-            { account_number: "000123" },
-            { account_number: "000124" },
-          ],
-        },
-      });
-    }
     expect(body.account_number).toBe("000123");
     if (!body.include_history) return route.fulfill({ json: overview });
+    expect(body.period_months).toBe(60);
     return route.fulfill({
       json: {
         ...overview,
         history: [
+          { month: "2021-12", invoice: 1200 },
           { month: "2026-05", invoice: 0, payments: null },
-          { month: "2026-06", credit, invoice: 3000, payments: 3000 },
-          ...(body.period_months === 12
-            ? [{ month: "2025-12", invoice: 1200 }]
-            : []),
+          {
+            month: "2026-06",
+            credit,
+            invoice: 3000,
+            payments: 3000,
+            billing_indicators: {
+              on_time_payment_ratio: { value: 75, data_status: "partial" },
+            },
+          },
         ],
       },
     });
   });
 
   await submit(page, user.email);
-  await page.getByLabel("Search by").selectOption("cr_number");
-  await page.getByLabel("Customer identifier").fill("CR-001");
+  await expect(page.getByLabel("Search by")).toHaveCount(0);
+  await page.getByLabel("Billing account number").fill("000123");
   await page.getByRole("button", { name: "Search customer" }).click();
-  await page.getByRole("button", { name: "000123" }).click();
   await expect(
     page.getByRole("region", { name: "Credit score" }),
   ).toContainText("48.125");
   await expect(page.getByRole("region", { name: "Credit rank" })).toContainText(
     "B1",
   );
+  const onTime = page.getByRole("region", { name: "On-time payment ratio" });
+  const delay = page.getByRole("region", { name: "Average payment delay" });
+  await expect(
+    onTime.getByRole("group", { name: "Last 12 months" }),
+  ).toContainText("75%");
+  await expect(
+    onTime.getByRole("group", { name: "Last 5 years" }),
+  ).toContainText("80%");
+  await expect(
+    delay.getByRole("group", { name: "Last 12 months" }),
+  ).toContainText("2 days");
+  await expect(
+    delay.getByRole("group", { name: "Last 5 years" }),
+  ).toContainText("3 days");
+  await onTime.getByText("Calculation details").click();
+  await expect(
+    onTime.getByText("Eligible billing cycles").first(),
+  ).toBeVisible();
   await page.getByRole("link", { name: "View history" }).click();
-  await expect(page.getByText("Credit rank B1 · Jun 2026")).toBeVisible();
-  await expect(page.getByRole("row", { name: /Jun 2026/ })).toContainText(
-    "48.125",
+  await expect(page.getByRole("table")).toHaveCount(0);
+  const creditRank = page.getByRole("region", { name: "Credit rank" });
+  await expect(creditRank).toContainText("B1");
+  const invoices = page.getByRole("region", { name: "Invoices and payments" });
+  const points = invoices.getByRole("group", {
+    name: /Invoices and payments points/,
+  });
+  const bounds = await points.boundingBox();
+  await points.hover({
+    position: { x: bounds.width / 4, y: bounds.height / 2 },
+  });
+  await expect(invoices.getByRole("status")).toContainText("May 2026");
+  await expect(invoices.getByRole("status")).toContainText("0.00");
+  await points.press("End");
+  await expect(invoices.getByRole("status")).toContainText("3,000.00");
+  await expect(invoices.getByText("Dec ’21")).toHaveCount(0);
+  await invoices
+    .getByLabel("Invoices and payments date range")
+    .selectOption("60");
+  await expect(invoices.getByText("Dec ’21")).toBeVisible();
+  await expect(creditRank.getByLabel("Credit rank date range")).toHaveValue(
+    "12",
   );
-  await expect(page.getByRole("row", { name: /May 2026/ })).toContainText(
-    "0.00",
-  );
-  await page.getByLabel("Period").selectOption("12");
-  await expect(page.getByRole("row", { name: /Dec 2025/ })).toBeVisible();
+  const timing = page.getByRole("region", { name: "On-time payment ratio" });
+  await timing
+    .getByRole("group", { name: /On-time payment ratio points/ })
+    .focus();
+  await expect(timing.getByRole("status")).toContainText("Partial coverage");
+  await expect(timing.getByRole("status")).toContainText("75%");
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(
     page.getByRole("heading", { name: "Historical Analysis" }),
@@ -210,6 +255,9 @@ test("selects an authorized account and loads recorded history", async ({
   await expect(
     page.getByRole("region", { name: "Credit score" }),
   ).toContainText("48.125");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    390,
+  );
 });
 
 test("keeps credit visible when the billing request fails", async ({
@@ -241,14 +289,12 @@ test("keeps credit visible when the billing request fails", async ({
     });
   });
   await submit(page, user.email);
-  await page.getByLabel("Customer identifier").fill("000123");
+  await page.getByLabel("Billing account number").fill("000123");
   await page.getByRole("button", { name: "Search customer" }).click();
   await expect(
     page.getByRole("region", { name: "Credit score" }),
   ).toContainText("83.7");
-  await expect(
-    page.getByText("Loading billing indicators from S3…"),
-  ).toBeVisible();
+  await expect(page.getByText("Loading billing indicators…")).toBeVisible();
   failBilling();
   await expect(page.getByRole("alert")).toContainText(
     "Billing data could not be queried.",
