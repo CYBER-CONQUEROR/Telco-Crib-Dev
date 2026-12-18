@@ -20,12 +20,7 @@ import LoadingSpinner from "../../components/common/LoadingSpinner";
 import { useAuth } from "../../hooks/useAuth";
 import { authService } from "../../services/authService";
 import FinancialHistory from "./FinancialHistory";
-import {
-  formatMoney,
-  formatMonth,
-  formatValue,
-  statusLabel,
-} from "./financialFormat";
+import { formatMonth, formatValue, statusLabel } from "./financialFormat";
 import "./financial.css";
 
 const overviewPath = "/financial-overview";
@@ -61,7 +56,7 @@ function CreditCard({ title, metric, icon: Icon }) {
     <section className="desk-credit" aria-label={title}>
       <div className="desk-credit-heading">
         <Icon size={20} />
-        <h2>{title}</h2>
+        <h3>{title}</h3>
       </div>
       <div className="desk-credit-value">{formatValue(metric.value)}</div>
       <p>
@@ -83,10 +78,6 @@ const billingIndicators = [
     key: "payment_reliability_indicator",
     value: "pri_percentage",
     description: "Recorded payments as a share of total billed obligations.",
-    details: [
-      ["Recorded payments", "total_recorded_payments", formatMoney],
-      ["Total obligations", "total_financial_obligations", formatMoney],
-    ],
   },
   {
     title: "Billing volatility",
@@ -94,10 +85,6 @@ const billingIndicators = [
     key: "billing_volatility",
     value: "billing_volatility_percentage",
     description: "How much net invoice amounts vary from month to month.",
-    details: [
-      ["Average net invoice", "average_monthly_invoice", formatMoney],
-      ["Eligible billing months", "eligible_billing_months"],
-    ],
   },
   {
     title: "On-time payment ratio",
@@ -105,10 +92,6 @@ const billingIndicators = [
     key: "on_time_payment_ratio",
     value: "otpr_percentage",
     description: "Share of eligible bills settled by their due date.",
-    details: [
-      ["On-time bills", "on_time_bills"],
-      ["Eligible billing cycles", "total_billed_cycles"],
-    ],
   },
   {
     title: "Average payment delay",
@@ -118,7 +101,6 @@ const billingIndicators = [
     unit: " days",
     description:
       "Days from due date to settlement. Negative values mean early payment.",
-    details: [["Settled bills", "total_settled_bills"]],
   },
 ];
 
@@ -127,26 +109,11 @@ const billingPeriods = [
   { key: "5_year", label: "Last 5 years" },
 ];
 
-const unavailableReasons = {
-  fewer_than_six_eligible_billing_cycles:
-    "At least six eligible bills are required.",
-  no_settled_bills: "No bills have both a due date and a settlement date.",
-  bill_level_data_unavailable: "Bill-level records are required.",
-};
-
 function BillingComparison({ insights }) {
   return (
     <div className="desk-billing-grid">
       {billingIndicators.map(
-        ({
-          title,
-          icon: Icon,
-          key,
-          value,
-          unit = "%",
-          description,
-          details,
-        }) => {
+        ({ title, icon: Icon, key, value, unit = "%", description }) => {
           const periods = billingPeriods.map((period) => ({
             ...period,
             metric: insights[period.key]?.[key],
@@ -170,8 +137,6 @@ function BillingComparison({ insights }) {
                 {periods.map(({ label, metric }) => {
                   const amount = metric?.[value];
                   const status = metric?.data_status ?? "unavailable";
-                  const reason =
-                    amount == null && unavailableReasons[metric?.reason];
                   return (
                     <div
                       className="desk-indicator-period"
@@ -199,34 +164,10 @@ function BillingComparison({ insights }) {
                       <span className={`desk-status desk-status-${status}`}>
                         {statusLabel[status]}
                       </span>
-                      {reason && (
-                        <p className="desk-indicator-note">{reason}</p>
-                      )}
                     </div>
                   );
                 })}
               </div>
-              <details className="desk-indicator-details">
-                <summary>Calculation details</summary>
-                {periods.map(({ label, metric }) => (
-                  <div className="desk-indicator-breakdown" key={label}>
-                    <h4>{label}</h4>
-                    <dl>
-                      {details.map(([name, field, format = formatValue]) => (
-                        <div key={field}>
-                          <dt>{name}</dt>
-                          <dd>{format(metric?.[field])}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                    {metric?.warnings?.map((warning) => (
-                      <p className="desk-indicator-note" key={warning}>
-                        {warning}
-                      </p>
-                    ))}
-                  </div>
-                ))}
-              </details>
             </section>
           );
         },
@@ -259,35 +200,40 @@ function FinancialSummary({ result, billing, retryBilling }) {
           View history <ArrowRight size={17} />
         </Link>
       </section>
-      <div className="desk-credit-grid">
-        <CreditCard
-          title="Credit score"
-          metric={credit.credit_score}
-          icon={Gauge}
-        />
-        <CreditCard
-          title="Credit rank"
-          metric={credit.credit_rank}
-          icon={Trophy}
-        />
-      </div>
-      <div className="desk-section-heading">
-        <h2>Billing indicators</h2>
-      </div>
-      {billing?.loading && (
-        <p className="desk-notice" role="status">
-          <LoadingSpinner /> Loading billing indicators…
-        </p>
-      )}
-      {billing?.error && (
-        <div className="desk-notice desk-error" role="alert">
-          <CircleAlert size={18} /> {billing.error}
-          <button className="desk-secondary" onClick={retryBilling}>
-            Retry billing
-          </button>
+      <section
+        className="desk-customer-insights"
+        aria-labelledby="customer-insights"
+      >
+        <div className="desk-section-heading">
+          <h2 id="customer-insights">Customer Insights</h2>
         </div>
-      )}
-      {insights && <BillingComparison insights={insights} />}
+        <div className="desk-credit-grid">
+          <CreditCard
+            title="Credit score"
+            metric={credit.credit_score}
+            icon={Gauge}
+          />
+          <CreditCard
+            title="Credit rank"
+            metric={credit.credit_rank}
+            icon={Trophy}
+          />
+        </div>
+        {billing?.loading && (
+          <p className="desk-notice" role="status">
+            <LoadingSpinner /> Loading payment indicators…
+          </p>
+        )}
+        {billing?.error && (
+          <div className="desk-notice desk-error" role="alert">
+            <CircleAlert size={18} /> {billing.error}
+            <button className="desk-secondary" onClick={retryBilling}>
+              Retry payment indicators
+            </button>
+          </div>
+        )}
+        {insights && <BillingComparison insights={insights} />}
+      </section>
     </>
   );
 }
@@ -468,8 +414,8 @@ export default function FinancialOverviewPage() {
           <h1>{history ? "Historical Analysis" : "Financial Overview"}</h1>
           <p>
             {history
-              ? "Review recorded credit snapshots and monthly billing activity."
-              : "Look up a customer’s recorded credit and billing indicators."}
+              ? "Review trends in the customer’s credit and payment indicators."
+              : "Look up customer insights by billing account number."}
           </p>
         </div>
         {!history && (
@@ -520,7 +466,7 @@ export default function FinancialOverviewPage() {
             <h2>Find a customer account</h2>
             <p>
               Enter a billing account number to see the account’s credit score,
-              credit rank, and billing indicators.
+              credit rank, and payment indicators.
             </p>
           </section>
         )}

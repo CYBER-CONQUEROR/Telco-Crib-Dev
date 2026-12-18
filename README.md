@@ -1,6 +1,6 @@
 # TelcoCrib
 
-TelcoCrib is an analyst workspace for searching by billing account number. Financial Overview prioritizes recorded credit score and rank and compares 12-month and five-year billing indicators side by side. Historical Analysis shows interactive credit and billing charts with individual date filters from three months to five years. The frontend is React and Vite. The backend is FastAPI with DuckDB.
+TelcoCrib is an analyst workspace for searching by billing account number. Customer Insights prioritizes recorded credit score and rank and compares four payment indicators over 12 months and five years. Historical Analysis charts those six insights with individual date filters from three months to five years. The frontend is React and Vite. The backend is FastAPI with DuckDB.
 
 | Directory | Contents |
 | --- | --- |
@@ -82,7 +82,7 @@ FINANCIAL_LOOKUP_ACCESS=bank_entitlements
 
 Start both services, sign in, and search by billing account using an approved masked identifier. The snapshot opens read-only. The dashboard reports billing and credit coverage separately, uses the latest identifiable version of each bill, and flags ambiguous months.
 
-Expand **Calculation details** on an indicator card to see its supporting amounts or counts. Select **View history** and hover or tap a chart to see an exact value. Payment behaviour charts use the 12 months ending at each plotted month. Each chart's filter controls how many of those points are shown.
+Select **View history** and hover or tap a chart to see the exact value. Payment behaviour charts use the 12 months ending at each plotted month. Each chart's filter controls how many of those points are shown.
 
 ## Host the backend with a DuckDB snapshot
 

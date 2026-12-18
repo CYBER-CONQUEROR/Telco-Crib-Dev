@@ -358,8 +358,7 @@
   font-size: 0.78rem;
   font-weight: 700;
 }
-.desk-indicator-dates,
-.desk-indicator-note {
+.desk-indicator-dates {
   color: var(--desk-muted);
   font-size: 0.75rem;
 }
@@ -382,42 +381,6 @@
 }
 .desk-indicator-period .desk-status {
   display: inline-block;
-}
-.desk-indicator-note {
-  margin-top: 0.4rem;
-}
-.desk-indicator-details {
-  margin-top: 0.8rem;
-  font-size: 0.8rem;
-}
-.desk-indicator-details summary {
-  cursor: pointer;
-  width: fit-content;
-  color: var(--desk-accent);
-  font-weight: 650;
-}
-.desk-indicator-breakdown {
-  border-top: 1px solid var(--desk-line);
-  margin-top: 0.7rem;
-  padding-top: 0.65rem;
-}
-.desk-indicator-breakdown dl {
-  display: grid;
-  gap: 0.35rem;
-  margin-top: 0.35rem;
-}
-.desk-indicator-breakdown dl div {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.15rem 0.45rem;
-}
-.desk-indicator-breakdown dt {
-  color: var(--desk-muted);
-}
-.desk-indicator-breakdown dd {
-  font-weight: 650;
-  overflow-wrap: anywhere;
 }
 .desk-status {
   font-size: 0.75rem;
@@ -463,13 +426,12 @@
   color: var(--desk-muted);
   font-size: 0.82rem;
 }
-.desk-history-section {
+.desk-customer-insights {
   display: grid;
-  gap: 0.75rem;
+  gap: 1rem;
 }
-.desk-history-section h2 {
-  font-size: 1.14rem;
-  font-weight: 730;
+.desk-history-credit .desk-chart {
+  border-top: 3px solid #1269bc;
 }
 .desk-charts {
   display: grid;
@@ -508,8 +470,7 @@
 }
 .desk-chart-latest span,
 .desk-chart-axis,
-.desk-chart-months,
-.desk-chart-legend {
+.desk-chart-months {
   color: var(--desk-muted);
   font-size: 0.72rem;
   font-variant-numeric: tabular-nums;
@@ -548,7 +509,6 @@
   height: 100%;
 }
 .desk-gridline,
-.desk-chart-baseline,
 .desk-chart-crosshair {
   stroke: #cbdbe8;
   vector-effect: non-scaling-stroke;
@@ -559,19 +519,12 @@
 .desk-chart-crosshair {
   stroke: #526f8e;
 }
-.desk-chart-series-0 {
-  --series-color: #1269bc;
-}
-.desk-chart-series-1 {
-  --series-color: #0a806d;
-}
-.desk-chart-series circle,
-.desk-chart-series rect {
-  fill: var(--series-color);
+.desk-chart-series circle {
+  fill: #1269bc;
 }
 .desk-chart-series path {
   fill: none;
-  stroke: var(--series-color);
+  stroke: #1269bc;
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
 }
@@ -625,20 +578,6 @@
   min-height: 9rem;
   color: var(--desk-muted);
   text-align: center;
-}
-.desk-chart-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem 0.85rem;
-}
-.desk-chart-legend span::before {
-  content: "";
-  display: inline-block;
-  width: 0.45rem;
-  height: 0.45rem;
-  background: var(--series-color);
-  border-radius: 50%;
-  margin-right: 0.35rem;
 }
 @media (max-width: 30rem) {
   .desk-chart-months span:nth-child(even):not(:last-child) {

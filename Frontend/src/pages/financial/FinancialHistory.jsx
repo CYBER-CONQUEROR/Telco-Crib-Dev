@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { ArrowLeft, CalendarDays } from "lucide-react";
 import { Link } from "react-router-dom";
-import { formatMoney, formatMonth, formatValue } from "./financialFormat";
+import { formatMonth, formatValue } from "./financialFormat";
 
 const compactNumber = new Intl.NumberFormat("en", {
   notation: "compact",
@@ -18,40 +18,13 @@ const creditCharts = [
   {
     title: "Credit score",
     description: "Recorded account scores",
-    fields: [
-      { label: "Credit score", read: (row) => row.credit?.credit_score?.value },
-    ],
+    read: (row) => row.credit?.credit_score?.value,
   },
   {
     title: "Credit rank",
     description: "Recorded rank categories",
     categorical: true,
-    fields: [
-      { label: "Credit rank", read: (row) => row.credit?.credit_rank?.value },
-    ],
-  },
-];
-
-const billingCharts = [
-  {
-    title: "Invoices and payments",
-    description: "Monthly amounts in LKR",
-    type: "bars",
-    format: formatMoney,
-    fields: [
-      { label: "Net invoice", read: (row) => row.invoice },
-      { label: "Recorded payments", read: (row) => row.payments },
-    ],
-  },
-  {
-    title: "Outstanding balance",
-    description: "Opening and closing balances in LKR",
-    format: formatMoney,
-    startAtZero: true,
-    fields: [
-      { label: "Outstanding balance", read: (row) => row.outstanding_balance },
-      { label: "Balance brought forward", read: (row) => row.opening_balance },
-    ],
+    read: (row) => row.credit?.credit_rank?.value,
   },
 ];
 
@@ -84,14 +57,8 @@ const indicatorCharts = [
   title,
   description,
   format: (value) => (value == null ? "—" : formatValue(value) + unit),
-  fields: [
-    {
-      label: title,
-      read: (row) => row.billing_indicators?.[key]?.value,
-      partial: (row) =>
-        row.billing_indicators?.[key]?.data_status === "partial",
-    },
-  ],
+  read: (row) => row.billing_indicators?.[key]?.value,
+  partial: (row) => row.billing_indicators?.[key]?.data_status === "partial",
 }));
 
 function monthIndex(month) {
@@ -115,53 +82,35 @@ function monthTicks(count) {
 
 function ChartPlot({ rows, chart }) {
   const [selected, setSelected] = useState(null);
-  const {
-    title,
-    fields,
-    format = formatValue,
-    categorical,
-    startAtZero,
-    type,
-  } = chart;
-  const data = rows.map((row) => fields.map((field) => field.read(row)));
+  const { title, read, partial, format = formatValue, categorical } = chart;
+  const data = rows.map(read);
   const categories = categorical
-    ? [
-        ...new Set(
-          data
-            .flat()
-            .filter((value) => value != null)
-            .map(String),
-        ),
-      ].sort(rankOrder.compare)
+    ? [...new Set(data.filter((value) => value != null).map(String))].sort(
+        rankOrder.compare,
+      )
     : null;
-  const positions = data.map((values) =>
-    values.map((value) => {
-      if (value == null) return null;
-      if (categories) return categories.indexOf(String(value));
-      return Number.isFinite(value) ? value : null;
-    }),
-  );
-  const observed = positions.flat().filter((value) => value != null);
+  const positions = data.map((value) => {
+    if (value == null) return null;
+    if (categories) return categories.indexOf(String(value));
+    return Number.isFinite(value) ? value : null;
+  });
+  const observed = positions.filter((value) => value != null);
   if (!observed.length)
     return (
       <div className="desk-chart-empty">No recorded values in this period.</div>
     );
 
-  const bars = type === "bars";
-  const baseline = bars || startAtZero ? [0] : [];
-  const min = Math.min(...observed, ...baseline);
-  const max = Math.max(...observed, ...baseline);
-  const low = min === max ? (bars ? 0 : min - 1) : min;
+  const min = Math.min(...observed);
+  const max = Math.max(...observed);
+  const low = min === max ? min - 1 : min;
   const high = min === max ? max + 1 : max;
   const y = (value) => bottom - ((value - low) / (high - low)) * (bottom - top);
-  const barPadding = plotWidth / rows.length / 2;
-  const left = bars ? barPadding : 12;
+  const left = 12;
   const right = plotWidth - left;
   const x = (index) =>
     rows.length === 1
       ? plotWidth / 2
       : left + (index * (right - left)) / (rows.length - 1);
-  const barWidth = Math.min(20, plotWidth / rows.length / 3);
   const ticks = categories
     ? monthTicks(categories.length).map((index) => [index, categories[index]])
     : [high, low + (high - low) / 2, low].map((value) => [
@@ -240,15 +189,6 @@ function ChartPlot({ rows, chart }) {
                   className="desk-gridline"
                 />
               ))}
-              {bars && (
-                <line
-                  x1="0"
-                  x2={plotWidth}
-                  y1={y(0)}
-                  y2={y(0)}
-                  className="desk-chart-baseline"
-                />
-              )}
               {active && (
                 <line
                   x1={x(selected)}
@@ -258,51 +198,32 @@ function ChartPlot({ rows, chart }) {
                   className="desk-chart-crosshair"
                 />
               )}
-              {fields.map((field, series) => (
-                <g
-                  key={field.label}
-                  className={`desk-chart-series desk-chart-series-${series}`}
-                >
-                  {positions.map((values, index) => {
-                    const value = values[series];
-                    if (value == null) return null;
-                    const cx = x(index);
-                    const cy = y(value);
-                    if (bars) {
-                      return (
-                        <rect
-                          key={rows[index].month}
-                          x={cx + (series - fields.length / 2) * barWidth}
-                          y={Math.min(cy, y(0))}
-                          width={barWidth - 1}
-                          height={Math.max(1, Math.abs(cy - y(0)))}
-                          rx="1"
-                          opacity={active && selected !== index ? 0.48 : 1}
+              <g className="desk-chart-series">
+                {positions.map((value, index) => {
+                  if (value == null) return null;
+                  const cx = x(index);
+                  const cy = y(value);
+                  const previous = positions[index - 1];
+                  return (
+                    <g key={rows[index].month}>
+                      {previous != null && (
+                        <path
+                          d={
+                            categorical
+                              ? `M ${x(index - 1)} ${y(previous)} H ${cx} V ${cy}`
+                              : `M ${x(index - 1)} ${y(previous)} L ${cx} ${cy}`
+                          }
                         />
-                      );
-                    }
-                    const previous = positions[index - 1]?.[series];
-                    return (
-                      <g key={rows[index].month}>
-                        {previous != null && (
-                          <path
-                            d={
-                              categorical
-                                ? `M ${x(index - 1)} ${y(previous)} H ${cx} V ${cy}`
-                                : `M ${x(index - 1)} ${y(previous)} L ${cx} ${cy}`
-                            }
-                          />
-                        )}
-                        <circle
-                          cx={cx}
-                          cy={cy}
-                          r={selected === index ? 4.5 : 2.6}
-                        />
-                      </g>
-                    );
-                  })}
-                </g>
-              ))}
+                      )}
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={selected === index ? 4.5 : 2.6}
+                      />
+                    </g>
+                  );
+                })}
+              </g>
             </svg>
             {active && (
               <div
@@ -313,13 +234,11 @@ function ChartPlot({ rows, chart }) {
                 }}
               >
                 <strong>{formatMonth(active.month)}</strong>
-                {fields.map((field, index) => (
-                  <div key={field.label}>
-                    <span>{field.label}</span>
-                    <b>{format(data[selected][index])}</b>
-                    {field.partial?.(active) && <small>Partial coverage</small>}
-                  </div>
-                ))}
+                <div>
+                  <span>{title}</span>
+                  <b>{format(data[selected])}</b>
+                  {partial?.(active) && <small>Partial coverage</small>}
+                </div>{" "}
               </div>
             )}
           </div>
@@ -335,15 +254,6 @@ function ChartPlot({ rows, chart }) {
           </div>
         </div>
       </div>
-      {fields.length > 1 && (
-        <div className="desk-chart-legend">
-          {fields.map((field, index) => (
-            <span className={`desk-chart-series-${index}`} key={field.label}>
-              {field.label}
-            </span>
-          ))}
-        </div>
-      )}
     </>
   );
 }
@@ -351,8 +261,7 @@ function ChartPlot({ rows, chart }) {
 function HistoryChart({ chart, rows }) {
   const titleId = useId();
   const [period, setPeriod] = useState(12);
-  const hasValue = (row) =>
-    chart.fields.some((field) => field.read(row) != null);
+  const hasValue = (row) => chart.read(row) != null;
   const first = rows.findIndex(hasValue);
   const last = rows.findLastIndex(hasValue);
   const chartRows =
@@ -366,8 +275,6 @@ function HistoryChart({ chart, rows }) {
           );
   const latest = chartRows.at(-1);
   const format = chart.format ?? formatValue;
-  const latestField =
-    latest && chart.fields.find((field) => field.read(latest) != null);
   return (
     <section className="desk-card desk-chart" aria-labelledby={titleId}>
       <div className="desk-chart-heading">
@@ -390,11 +297,8 @@ function HistoryChart({ chart, rows }) {
       </div>
       {latest && (
         <div className="desk-chart-latest">
-          <strong>{format(latestField.read(latest))}</strong>
-          <span>
-            {chart.fields.length > 1 && `${latestField.label} · `}
-            {formatMonth(latest.month)}
-          </span>
+          <strong>{format(chart.read(latest))}</strong>
+          <span>{formatMonth(latest.month)}</span>
         </div>
       )}
       <ChartPlot key={period} rows={chartRows} chart={chart} />
@@ -405,8 +309,8 @@ function HistoryChart({ chart, rows }) {
 export default function FinancialHistory({ result }) {
   const rows = result.history;
   const recorded = rows?.filter((row) =>
-    [...creditCharts, ...billingCharts].some((chart) =>
-      chart.fields.some((field) => field.read(row) != null),
+    [...creditCharts, ...indicatorCharts].some(
+      (chart) => chart.read(row) != null,
     ),
   );
   return (
@@ -427,44 +331,29 @@ export default function FinancialHistory({ result }) {
         )}
       </div>
       {recorded?.length > 0 && (
-        <>
-          <section
-            className="desk-history-section"
-            aria-labelledby="history-credit"
-          >
-            <h2 id="history-credit">Credit snapshots</h2>
-            <div className="desk-charts">
-              {creditCharts.map((chart) => (
-                <HistoryChart key={chart.title} chart={chart} rows={rows} />
-              ))}
-            </div>
-          </section>
-          <section
-            className="desk-history-section"
-            aria-labelledby="history-billing"
-          >
-            <h2 id="history-billing">Billing activity</h2>
-            <div className="desk-charts">
-              {billingCharts.map((chart) => (
-                <HistoryChart key={chart.title} chart={chart} rows={rows} />
-              ))}
-            </div>
-          </section>
-          <section
-            className="desk-history-section"
-            aria-labelledby="history-indicators"
-          >
-            <div className="desk-section-heading">
-              <h2 id="history-indicators">Payment behaviour</h2>
-              <p>Each point uses the 12 months ending in that month.</p>
-            </div>
-            <div className="desk-charts">
-              {indicatorCharts.map((chart) => (
-                <HistoryChart key={chart.title} chart={chart} rows={rows} />
-              ))}
-            </div>
-          </section>
-        </>
+        <section
+          className="desk-customer-insights"
+          aria-labelledby="history-insights"
+        >
+          <div className="desk-section-heading">
+            <h2 id="history-insights">Customer Insights</h2>
+          </div>
+          <div className="desk-charts desk-history-credit">
+            {creditCharts.map((chart) => (
+              <HistoryChart key={chart.title} chart={chart} rows={rows} />
+            ))}
+          </div>
+          <div className="desk-section-heading">
+            <p>
+              Payment trends use the 12 months ending at each plotted month.
+            </p>
+          </div>
+          <div className="desk-charts">
+            {indicatorCharts.map((chart) => (
+              <HistoryChart key={chart.title} chart={chart} rows={rows} />
+            ))}
+          </div>
+        </section>
       )}
       {Array.isArray(rows) && !recorded.length && (
         <p className="desk-notice" role="status">

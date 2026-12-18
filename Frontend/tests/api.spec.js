@@ -132,6 +132,7 @@ test("looks up an exact billing account and shows both billing periods", async (
   const billingMetrics = (percentage, days) => ({
     payment_reliability_indicator: {
       pri_percentage: 92.86,
+      total_recorded_payments: 752450,
       data_status: "available",
     },
     billing_volatility: {
@@ -170,13 +171,19 @@ test("looks up an exact billing account and shows both billing periods", async (
       json: {
         ...overview,
         history: [
-          { month: "2021-12", invoice: 1200 },
-          { month: "2026-05", invoice: 0, payments: null },
+          {
+            month: "2021-12",
+            billing_indicators: { on_time_payment_ratio: { value: 60 } },
+          },
+          {
+            month: "2026-05",
+            billing_indicators: { on_time_payment_ratio: { value: 0 } },
+          },
           {
             month: "2026-06",
             credit,
-            invoice: 3000,
-            payments: 3000,
+            invoice: 752450,
+            payments: 752450,
             billing_indicators: {
               on_time_payment_ratio: { value: 75, data_status: "partial" },
             },
@@ -210,35 +217,45 @@ test("looks up an exact billing account and shows both billing periods", async (
   await expect(
     delay.getByRole("group", { name: "Last 5 years" }),
   ).toContainText("3 days");
-  await onTime.getByText("Calculation details").click();
+  const insights = page.getByRole("region", { name: "Customer Insights" });
+  await expect(insights.getByRole("region")).toHaveCount(6);
   await expect(
-    onTime.getByText("Eligible billing cycles").first(),
-  ).toBeVisible();
+    page.getByRole("heading", { name: "Billing indicators" }),
+  ).toHaveCount(0);
+  await expect(page.getByText("Calculation details")).toHaveCount(0);
+  await expect(insights).not.toContainText("752,450");
   await page.getByRole("link", { name: "View history" }).click();
   await expect(page.getByRole("table")).toHaveCount(0);
   const creditRank = page.getByRole("region", { name: "Credit rank" });
   await expect(creditRank).toContainText("B1");
-  const invoices = page.getByRole("region", { name: "Invoices and payments" });
-  const points = invoices.getByRole("group", {
-    name: /Invoices and payments points/,
+  await expect(insights.getByRole("region")).toHaveCount(6);
+  await expect(
+    page.getByRole("region", { name: "Invoices and payments" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: "Outstanding balance" }),
+  ).toHaveCount(0);
+  await expect(insights).not.toContainText("752,450");
+  const timing = page.getByRole("region", { name: "On-time payment ratio" });
+  const points = timing.getByRole("group", {
+    name: /On-time payment ratio points/,
   });
   const bounds = await points.boundingBox();
   await points.hover({
     position: { x: bounds.width / 4, y: bounds.height / 2 },
   });
-  await expect(invoices.getByRole("status")).toContainText("May 2026");
-  await expect(invoices.getByRole("status")).toContainText("0.00");
+  await expect(timing.getByRole("status")).toContainText("May 2026");
+  await expect(timing.getByRole("status")).toContainText("0%");
   await points.press("End");
-  await expect(invoices.getByRole("status")).toContainText("3,000.00");
-  await expect(invoices.getByText("Dec ’21")).toHaveCount(0);
-  await invoices
-    .getByLabel("Invoices and payments date range")
+  await expect(timing.getByRole("status")).toContainText("75%");
+  await expect(timing.getByText("Dec ’21")).toHaveCount(0);
+  await timing
+    .getByLabel("On-time payment ratio date range")
     .selectOption("60");
-  await expect(invoices.getByText("Dec ’21")).toBeVisible();
+  await expect(timing.getByText("Dec ’21")).toBeVisible();
   await expect(creditRank.getByLabel("Credit rank date range")).toHaveValue(
     "12",
   );
-  const timing = page.getByRole("region", { name: "On-time payment ratio" });
   await timing
     .getByRole("group", { name: /On-time payment ratio points/ })
     .focus();
@@ -294,7 +311,7 @@ test("keeps credit visible when the billing request fails", async ({
   await expect(
     page.getByRole("region", { name: "Credit score" }),
   ).toContainText("83.7");
-  await expect(page.getByText("Loading billing indicators…")).toBeVisible();
+  await expect(page.getByText("Loading payment indicators…")).toBeVisible();
   failBilling();
   await expect(page.getByRole("alert")).toContainText(
     "Billing data could not be queried.",

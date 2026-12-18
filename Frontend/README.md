@@ -20,7 +20,7 @@ Open the URL printed by Vite. The sign-in form uses the Python backend by defaul
 
 Correct credentials open `/financial-overview`. Invalid credentials open `/login-error`. Blank fields show inline feedback. The bearer token is kept in memory. Logout, token expiry, and a full page refresh return you to sign-in.
 
-For lookups against the prepared data, follow the [shared DuckDB snapshot setup](../README.md#test-with-a-shared-duckdb-snapshot) and search by exact billing account number. Financial Overview compares both billing periods per indicator and exposes supporting values under **Calculation details**. In Historical Analysis, select a range from three months to five years for each chart. Hover, tap, or use the arrow keys on a focused chart to inspect exact values.
+For lookups against the prepared data, follow the [shared DuckDB snapshot setup](../README.md#test-with-a-shared-duckdb-snapshot) and search by exact billing account number. **Customer Insights** highlights credit score and rank and compares the four payment indicators over 12 months and five years. Historical Analysis charts these six insights. Choose a range from three months to five years and hover, tap, or use the arrow keys on a focused chart to inspect an exact value.
 
 ## Configuration and production
 
