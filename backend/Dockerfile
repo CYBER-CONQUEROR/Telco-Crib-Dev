@@ -17,25 +17,17 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && useradd --no-create-home --uid 10001 --gid 10001 telcocrib \
     && install -d -m 0700 -o 10001 -g 10001 /var/lib/telcocrib
 RUN python - <<'PY'
-from gzip import GzipFile
 from os import environ
 from pathlib import Path
-from shutil import copyfileobj
-from urllib.request import urlopen
 
 import duckdb
 
 root = Path(environ["DUCKDB_EXTENSION_DIRECTORY"])
+root.mkdir(parents=True, exist_ok=True)
+
 with duckdb.connect(config={"extension_directory": str(root)}) as db:
-    version = db.execute("PRAGMA version").fetchone()[0]
-    platform = db.execute("PRAGMA platform").fetchone()[0]
-    target = root / version / platform
-    target.mkdir(parents=True)
     for name in ("httpfs", "aws"):
-        filename = f"{name}.duckdb_extension"
-        with urlopen("https://extensions.duckdb.org/" + version + "/" + platform + "/" + filename + ".gz", timeout=60) as response:
-            with GzipFile(fileobj=response) as source, (target / filename).open("wb") as destination:
-                copyfileobj(source, destination)
+        db.execute(f"INSTALL {name}")
         db.execute(f"LOAD {name}")
 PY
 COPY app/ app/
