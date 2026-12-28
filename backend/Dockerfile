@@ -33,7 +33,7 @@ with duckdb.connect(config={"extension_directory": str(root)}) as db:
     target.mkdir(parents=True)
     for name in ("httpfs", "aws"):
         filename = f"{name}.duckdb_extension"
-                with urlopen(f"https://extensions.duckdb.org/{version}/{platform}/{filename}.gz", timeout=60) as response:
+        with urlopen("https://extensions.duckdb.org/" + version + "/" + platform + "/" + filename + ".gz", timeout=60) as response:
             with GzipFile(fileobj=response) as source, (target / filename).open("wb") as destination:
                 copyfileobj(source, destination)
         db.execute(f"LOAD {name}")
